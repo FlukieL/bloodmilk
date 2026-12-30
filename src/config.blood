@@ -199,12 +199,17 @@ pub struct Ui {
     /// Take the window's colours from the scheme the visuals use.
     pub match_colors: bool = false
     pub show_at_start: bool = false
+    /// Load the window at the start, still hidden, so it opens at once.
+    pub prepare: bool = true
     /// The line about opening the settings, at each start.
     pub hint: bool = true
     pub on_top: bool = false
     pub motion: bool = true
     /// Size of everything in the window.
     pub size: f32 = 1.0
+    /// The last title bar and page colours, for before the page has loaded.
+    pub frame: str = "20131a 140b0e"
+    pub dark: bool = true
 }
 
 /// Where the controls were, in screen pixels. Width 0 = never moved.

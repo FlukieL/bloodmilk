@@ -1,6 +1,6 @@
 Package {
     name: "bloodmilk"
-    version: "0.5.6"
+    version: "0.5.7"
     entry: "bloodmilk.main"
     toolchain: "0.0.28"
     src: "src"

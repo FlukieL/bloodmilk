@@ -184,7 +184,9 @@ void webview_environment(std::function<void(ICoreWebView2Environment *)> done) {
         for (auto &f : w) f(e);
     };
     auto opt = Microsoft::WRL::Make<CoreWebView2EnvironmentOptions>();
-    opt->put_AdditionalBrowserArguments(L"--autoplay-policy=no-user-gesture-required --disable-features=CalculateNativeWinOcclusion");
+    // Our own page comes from a folder under a made-up name. Without the rule
+    // the browser first asks the network for that name, which takes two seconds.
+    opt->put_AdditionalBrowserArguments(L"--autoplay-policy=no-user-gesture-required --disable-features=CalculateNativeWinOcclusion --host-resolver-rules=\"MAP panel.bloodmilk.example ~NOTFOUND\"");
     HRESULT hr = CreateCoreWebView2EnvironmentWithOptions(nullptr, (data_dir() + L"\\webview").c_str(), opt.Get(),
         Callback<ICoreWebView2CreateCoreWebView2EnvironmentCompletedHandler>([finish](HRESULT hr, ICoreWebView2Environment *e) -> HRESULT { finish(SUCCEEDED(hr) ? e : nullptr); return S_OK; }).Get());
     if (FAILED(hr)) finish(nullptr);

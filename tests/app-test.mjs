@@ -249,14 +249,19 @@ app.kill();
 
 // The controls open where they were last time.
 try {
-  await sleep(1500); const file = join(data, 'settings.json'), set = JSON.parse(readFileSync(file, 'utf8')); set.controls = { ...set.controls, x: set.controls.x - 60, y: set.controls.y + 25, width: set.controls.width - 90, height: set.controls.height - 40 }; set.ui = { ...set.ui, show_at_start: true, size: 1.25 }; writeFileSync(file, JSON.stringify(set));
+  await sleep(1500); const file = join(data, 'settings.json'), set = JSON.parse(readFileSync(file, 'utf8')); set.controls = { ...set.controls, x: set.controls.x - 60, y: set.controls.y + 25, width: set.controls.width - 90, height: set.controls.height - 40 }; set.ui = { ...set.ui, show_at_start: true, prepare: false, size: 1.25 }; writeFileSync(file, JSON.stringify(set));
   const second = start(); const t = await until(async () => (await (await fetch(`http://127.0.0.1:${port}/json`)).json()).find(t => t.url.includes('panel.bloodmilk.example')), 60000);
   await until(() => new Promise((yes, no) => { const w = new WebSocket(t.webSocketDebuggerUrl); w.onopen = () => { w.close(); yes(true); }; w.onerror = no; })); await sleep(1500);
   const now = JSON.parse(readFileSync(file, 'utf8')).controls; ok('the controls open where they were', ['x', 'y', 'width', 'height'].every(k => now[k] === set.controls[k]), JSON.stringify(now));
   ok('the settings open at startup when asked', !!t);
   const w2 = new WebSocket(t.webSocketDebuggerUrl); await new Promise(r => w2.onopen = r); const size = await new Promise(r => { w2.onmessage = e => r(JSON.parse(e.data).result.result.value); w2.send(JSON.stringify({ id: 1, method: 'Runtime.evaluate', params: { expression: 'innerWidth * devicePixelRatio + " " + devicePixelRatio' } })); }); w2.close();
   ok('at the chosen size', +size.split(' ')[1] > 1.2, size);
-  second.kill(); await sleep(3000); // its browser lets go of the folder a little later
+  // Killed, not closed: the next start must still get its page, ready before anyone opens it.
+  set.ui = { ...set.ui, show_at_start: false, prepare: true }; second.kill(); await sleep(300); writeFileSync(file, JSON.stringify(set));
+  const began = Date.now(), third = start(), eval3 = async code => { const p = (await (await fetch(`http://127.0.0.1:${port}/json`)).json()).find(t => t.url.includes('panel.bloodmilk.example')), w = new WebSocket(p.webSocketDebuggerUrl); await new Promise((y, n) => { w.onopen = y; w.onerror = n; });
+    const v = await new Promise(r => { w.onmessage = e => r(JSON.parse(e.data).result.result.value); w.send(JSON.stringify({ id: 1, method: 'Runtime.evaluate', params: { expression: code } })); }); w.close(); return v; };
+  ok('the controls get ready in the background, also after a crash', await until(() => eval3(`!!full && full.fonts.length > 5 && document.hidden && document.querySelectorAll('#library img').length > 10`), 8000), Date.now() - began + ' ms');
+  third.kill(); await sleep(1000);
 } catch (e) { ok('second start', false, e.stack); }
 console.log(failed ? `${failed} failed` : 'all passed');
 process.exit(failed ? 1 : 0);

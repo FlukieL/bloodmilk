@@ -99,6 +99,8 @@ pub struct App {
     pub gap: u64 = 0
     pub driver_limit: i32 = 0
     pub fonts: Vec<str> = []
+    /// The panel's page has loaded.
+    pub listening: bool = false
 }
 
 fn note(text: str) needs { bloodmilk.native.Host } {
@@ -140,7 +142,11 @@ fn page(b: bloodmilk.config.Browser) -> str { "${b.on}|${b.url}|${b.width}|${b.h
 /// Adopts new settings and restarts only what they touch.
 pub fn App.apply(mut a: App, move next: bloodmilk.config.Settings, first: bool) needs { bloodmilk.native.Audio, bloodmilk.native.Gpu, bloodmilk.native.Host } {
     // The panel's copy of these may be older than ours.
-    if !first { next.controls = a.set.controls.clone() }
+    if !first {
+        next.controls = a.set.controls.clone()
+        next.ui.frame = a.set.ui.frame.clone()
+        next.ui.dark = a.set.ui.dark
+    }
     next.tidy()
     if first || next.audio.main != a.set.audio.main { listen(0, next.audio.main) }
     if first || next.audio.layer != a.set.audio.layer { listen(1, next.audio.layer) }
@@ -587,8 +593,19 @@ pub fn App.exhibit(mut a: App, i: u64) needs { bloodmilk.native.Audio, bloodmilk
     }
 }
 
-pub fn App.show_panel(mut a: App, on: bool) needs { bloodmilk.native.Host } {
+/// Colours the parts of the settings window that Windows draws.
+pub fn App.frame(a: App) needs { bloodmilk.native.Host } {
+    let parts = a.set.ui.frame.split(" ")
+    if parts.len() != 2 { return }
+    let bar = (std.num.parse_u64_radix(parts[0], 16) catch { _ => 0 }) & 0xffffff
+    let back = (std.num.parse_u64_radix(parts[1], 16) catch { _ => 0 }) & 0xffffff
+    bloodmilk.native.Host.panel_frame(flag(a.set.ui.dark), bar.to_i32(), back.to_i32())
+}
+
+pub fn App.show_panel(mut a: App, on: bool) needs { bloodmilk.native.Audio, bloodmilk.native.Gpu, bloodmilk.native.Host } {
     a.panel = on
+    // Keys may have changed settings while it was closed.
+    if on && a.listening { a.send_full(); a.send_live() }
     bloodmilk.native.Host.panel(flag(on))
 }
 
@@ -801,10 +818,8 @@ pub fn App.command(mut a: App, json: str) needs { std.sys.Fs, bloodmilk.native.A
     } }
     match c.cmd {
         "ready" | "refresh" => {
-            a.driver_limit = bloodmilk.native.Gpu.driver_limit()
-            let names: Vec<u8> = Vec.filled(200000, 0)
-            let n = bloodmilk.native.Gpu.fonts(mut names)
-            a.fonts = std.text.trim_end(bloodmilk.native.text_of(names, n)).lines()
+            if c.cmd == "refresh" { bloodmilk.native.Gpu.look_up() }
+            a.listening = true
             a.send_full()
             let state = a.update_state.clone()
             a.update_note(state)
@@ -839,13 +854,12 @@ pub fn App.command(mut a: App, json: str) needs { std.sys.Fs, bloodmilk.native.A
         "check_update" => { a.check_update() }
         "install_update" => { a.install_update() }
         "window" => { bloodmilk.native.Host.panel_window(match c.id { "close" => 0, "minimize" => 1, _ => 2 }) }
+        "drawn" => { bloodmilk.native.Host.panel_drawn() }
         "frame" => { // "RRGGBB RRGGBB", the title bar and the page
-            let parts = c.id.split(" ")
-            if parts.len() == 2 {
-                let bar = (std.num.parse_u64_radix(parts[0], 16) catch { _ => 0 }) & 0xffffff
-                let back = (std.num.parse_u64_radix(parts[1], 16) catch { _ => 0 }) & 0xffffff
-                bloodmilk.native.Host.panel_frame(flag(c.index == 1), bar.to_i32(), back.to_i32())
-            }
+            if c.id != a.set.ui.frame && !a.set.ui.match_colors { a.touch() }
+            a.set.ui.frame = c.id.clone()
+            a.set.ui.dark = c.index == 1
+            a.frame()
         }
         "panel_closed" => { a.panel = false }
         _ => {}
@@ -1006,6 +1020,12 @@ pub fn App.poll(mut a: App, mut buf: [u8]) needs { std.sys.Fs, bloodmilk.native.
             "D" => { a.dropped(body) }
             "H" => { a.network(body) }
             "W" => { a.moved(body) }
+            "F" => {
+                let lines = body.lines()
+                a.driver_limit = std.num.parse_i32(lines[0]) catch { _ => 0 }
+                a.fonts = lines[1..].to_vec()
+                if a.listening { a.send_full() }
+            }
             _ => {}
         }
     }

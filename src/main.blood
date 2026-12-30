@@ -62,6 +62,11 @@ fn run(args: bloodmilk.app.Args) -> u8 needs { std.sys.Fs, std.sys.Clock, std.sy
         say(bloodmilk.native.error())
         return 3
     }
+    let watched = !args.check && args.shot.is_empty() && args.tour.is_empty()
+    if watched || args.panel {
+        if set.ui.prepare || args.panel { bloodmilk.native.Host.panel_prepare() }
+        bloodmilk.native.Gpu.look_up()
+    }
     let pipes = bloodmilk.gfx.Pipes.load(lib) catch { bloodmilk.scenes.Bad { message } => {
         say(message)
         return 4
@@ -96,6 +101,7 @@ fn run(args: bloodmilk.app.Args) -> u8 needs { std.sys.Fs, std.sys.Clock, std.sy
     if !args.shot.is_empty() { a.deaf = true } else if args.tour.is_empty() && a.set.ui.hint { a.welcome() }
     if !args.transition.is_empty() { a.set.transition.modes = [args.transition.clone()] }
     for i in 0..a.set.events.len() { if a.set.events[i].name == args.event { a.start_event(i.to_i64()) } }
+    a.frame()
     let c = a.set.controls.clone()
     if c.width > 0 { bloodmilk.native.Host.panel_place(c.x, c.y, c.width, c.height, if c.maximized { 1 } else { 0 }) }
     // The first start opens the controls, so nobody has to guess the key.

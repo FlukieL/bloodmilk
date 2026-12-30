@@ -49,7 +49,7 @@ Every draw is one triangle covering the target, with one uniform block and up to
 ## Threads
 
 Blood runs on the main thread and owns Vulkan. A second thread owns the windows and WebView2, so dragging a window never stalls the picture. Each open sound device has its own thread. Native code reports back only through `bm_host_poll`, as a kind letter and text:
-`K` key, `P` panel message, `D` dropped file, `B` a message for the user, `H` finished download, `Q` quit, `W` the controls were moved.
+`K` key, `P` panel message, `D` dropped file, `B` a message for the user, `H` finished download, `Q` quit, `W` the controls were moved, `F` the driver's frame limit and the installed fonts.
 
 ## The panel
 
@@ -58,6 +58,8 @@ The panel sends `{cmd, id, index, settings}`. It edits a copy of the settings an
 ## Shader cache
 
 Shaders are compiled by the shipped `tools/glslang.exe` and stored under a hash of their full source, in `cache` in the data folder. `tools/package.ps1` ships the built-in ones precompiled.
+
+It opens at once because it is made ready early: `bm_panel_prepare` loads the page behind the hidden window as the app starts. Until the page says `drawn`, a cover window on top shows the launch animation (`paint_opening`), in the colours last saved in `ui.frame`. Two things keep the start fast and must stay: the `--host-resolver-rules` browser argument, without which the made-up host name costs two seconds of network lookup, and `tie_browser`, which ends the browser with the app, because one left behind by a crash blocks the next start.
 
 The panel draws its own title bar: `panel_proc` removes Windows' one, and `app-region: drag` in `style.css` marks what moves the window. The window's place comes back as `W` events and is saved in `controls`, which `App.apply` never takes from the panel.
 

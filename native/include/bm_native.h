@@ -67,6 +67,8 @@ void bm_host_topmost(int32_t on);
 int32_t bm_host_monitors(void);
 int32_t bm_host_refresh(void); // of the display the window is on, in thousandths of a Hz
 void bm_panel_show(int32_t on);
+void bm_panel_prepare(void); // loads the page while the window is still hidden
+void bm_panel_drawn(void); // the page is complete, so it replaces the launch animation
 // Where the controls open, in screen pixels. width 0 = centred, 70% of the screen.
 // Moves come back from bm_host_poll as 'W' and "x y width height maximized".
 void bm_panel_place(int32_t x, int32_t y, int32_t w, int32_t h, int32_t maximized);
@@ -87,7 +89,7 @@ int32_t bm_browser_texture(int32_t slot);
 // Both return a texture id. Call between begin and end.
 int32_t bm_text_texture(const uint8_t *text, size_t len, const uint8_t *font, size_t font_len,
                         float px, int32_t weight, int32_t italic, float spacing, int32_t *w, int32_t *h);
-int32_t bm_fonts(uint8_t *out, size_t cap); // installed font families, newline separated, sorted
+void bm_look_up(void); // in the background, answered by 'F' with bm_driver_limit and the installed font families, one a line
 // A dark card with a table on it. Lines are "key\tlabel", "# heading" or plain
 // text, and a line "---" starts the next column.
 int32_t bm_card_texture(const uint8_t *text, size_t len, float px, int32_t *w, int32_t *h);

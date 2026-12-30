@@ -1,5 +1,6 @@
 // Text through DirectWrite, images through WIC. Results are premultiplied BGRA.
 #include "internal.h"
+#include <thread>
 #include <d2d1_1.h>
 #include <dwrite_1.h>
 #include <wincodec.h>
@@ -85,10 +86,14 @@ int32_t bm_text_texture(const uint8_t *text, size_t len, const uint8_t *font, si
     return upload(bmp.Get(), tw, th);
 }
 
-int32_t bm_fonts(uint8_t *out, size_t cap) {
-    if (!g_dw) DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED, __uuidof(IDWriteFactory), (IUnknown **)g_dw.GetAddressOf());
+} // extern "C"
+
+namespace {
+std::string fonts() {
+    ComPtr<IDWriteFactory> dw; // this runs on a thread of its own
+    DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED, __uuidof(IDWriteFactory), (IUnknown **)dw.GetAddressOf());
     ComPtr<IDWriteFontCollection> all;
-    if (!g_dw || FAILED(g_dw->GetSystemFontCollection(&all, TRUE))) return bm::fail("The fonts could not be listed");
+    if (!dw || FAILED(dw->GetSystemFontCollection(&all, TRUE))) return "";
     std::vector<std::wstring> names;
     for (UINT32 i = 0; i < all->GetFontFamilyCount(); i++) {
         ComPtr<IDWriteFontFamily> f; ComPtr<IDWriteLocalizedStrings> s;
@@ -102,8 +107,16 @@ int32_t bm_fonts(uint8_t *out, size_t cap) {
     }
     std::sort(names.begin(), names.end(), [](auto &a, auto &b) { return _wcsicmp(a.c_str(), b.c_str()) < 0; });
     std::string list;
-    for (auto &n : names) { const std::string u = bm::utf8(n); if (list.size() + u.size() + 1 <= cap) list += u + "\n"; }
-    return bm::give(list, out, cap);
+    for (auto &n : names) { const std::string u = bm::utf8(n); if (list.size() + u.size() < 200000) list += "\n" + u; }
+    return list;
+}
+struct Finder { std::thread t; ~Finder() { if (t.joinable()) t.join(); } } g_finder;
+} // namespace
+
+extern "C" {
+void bm_look_up(void) {
+    if (g_finder.t.joinable()) g_finder.t.join();
+    g_finder.t = std::thread([] { bm::post_event('F', std::to_string(bm_driver_limit()) + fonts()); });
 }
 
 int32_t bm_card_texture(const uint8_t *text, size_t len, float px, int32_t *w, int32_t *h) {

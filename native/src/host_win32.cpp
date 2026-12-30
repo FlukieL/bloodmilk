@@ -1,6 +1,7 @@
 // Owns the output window and the control panel on one STA thread, so dragging a
 // window never stalls rendering. Everything reaches Blood through bm_host_poll.
 #include "internal.h"
+#include <cmath>
 #include <objbase.h>
 #include <shellapi.h>
 #include <shlobj.h>
@@ -22,7 +23,8 @@ using Microsoft::WRL::ComPtr;
 
 namespace {
 constexpr UINT WM_BM_FULL = WM_APP + 1, WM_BM_TOP = WM_APP + 2, WM_BM_PANEL = WM_APP + 3, WM_BM_SEND = WM_APP + 4, WM_BM_STOP = WM_APP + 5,
-    WM_BM_PLACE = WM_APP + 6, WM_BM_WINDOW = WM_APP + 7, WM_BM_VIEW = WM_APP + 8, WM_BM_FRAME = WM_APP + 9;
+    WM_BM_PLACE = WM_APP + 6, WM_BM_WINDOW = WM_APP + 7, WM_BM_VIEW = WM_APP + 8, WM_BM_FRAME = WM_APP + 9,
+    WM_BM_PREPARE = WM_APP + 10, WM_BM_DRAWN = WM_APP + 11;
 
 std::mutex g_lock;
 std::deque<std::string> g_events, g_sends;
@@ -32,10 +34,12 @@ std::thread g_thread;
 std::atomic<bool> g_stop{false};
 std::atomic<int> g_hz{60};
 std::atomic<bool> g_picture{false}; // the first frame is on screen
-HWND g_win, g_panel, g_hidden;
+HWND g_win, g_panel, g_hidden, g_cover; // the cover shows the launch animation over the loading page
 bool g_full, g_top, g_panel_wanted;
 // The controls draw their own title bar, unless the browser is too old to drag by it.
 bool g_own_bar = true, g_placing, g_open_max;
+bool g_opening, g_drawn; // the page is on its way, or complete
+ULONGLONG g_since; // when the launch animation began
 RECT g_place_want; bool g_place_max;
 WINDOWPLACEMENT g_place{sizeof(WINDOWPLACEMENT)};
 ComPtr<ICoreWebView2Controller> g_ctl;
@@ -120,6 +124,8 @@ constexpr COLORREF DARK = RGB(0x14, 0x0b, 0x0e), BAR = RGB(0x20, 0x13, 0x1a); //
 COLORREF g_bar = BAR, g_back = DARK; // what the panel asked for since
 int g_zoom = 100;
 
+int bar_height(HWND h) { return MulDiv(57, GetDpiForWindow(h), 96); } // the page's title bar
+
 // What the picture window shows until the first frame. Without it Windows shows white.
 void paint_loading(HWND h, HDC dc) {
     RECT r; GetClientRect(h, &r);
@@ -138,6 +144,44 @@ void paint_loading(HWND h, HDC dc) {
     DrawTextW(dc, L"Right-click to open the settings", -1, &r, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
     SelectObject(dc, old);
     DeleteObject(f);
+}
+
+// The launch animation: the logo fills up while the page loads.
+void paint_opening(HWND h, HDC to) {
+    static HBITMAP logo; static int logo_size;
+    RECT r; GetClientRect(h, &r);
+    const int w = r.right, hh = r.bottom, dpi = GetDpiForWindow(h), size = MulDiv(144, dpi, 96), bar = bar_height(h);
+    if (w < 1 || hh < 1) return;
+    HDC dc = CreateCompatibleDC(to), pic = CreateCompatibleDC(to);
+    if (!logo || logo_size != size) {
+        if (logo) DeleteObject(logo);
+        BITMAPINFO bi{}; bi.bmiHeader = {sizeof(BITMAPINFOHEADER), size, -size, 1, 32, BI_RGB};
+        void *px = nullptr;
+        logo = CreateDIBSection(to, &bi, DIB_RGB_COLORS, &px, nullptr, 0); logo_size = size;
+        HGDIOBJ o = SelectObject(pic, logo);
+        if (HICON icon = (HICON)LoadImageW(GetModuleHandleW(nullptr), MAKEINTRESOURCEW(1), IMAGE_ICON, size, size, 0)) { DrawIconEx(pic, 0, 0, icon, size, size, 0, nullptr, DI_NORMAL); DestroyIcon(icon); }
+        SelectObject(pic, o);
+    }
+    HBITMAP page = CreateCompatibleBitmap(to, w, hh);
+    HGDIOBJ old = SelectObject(dc, page), was = SelectObject(pic, logo);
+    HBRUSH b = CreateSolidBrush(g_back); FillRect(dc, &r, b); DeleteObject(b);
+    RECT top{0, 0, w, bar}; b = CreateSolidBrush(g_bar); FillRect(dc, &top, b); DeleteObject(b);
+    const double t = (GetTickCount64() - g_since) / 1000.0, full = 1 - std::exp(-t / .9); // slows down, never quite full
+    const int x = (w - size) / 2, y = (hh - size) / 2 + (int)std::lround(std::sin(t * 3.2) * size * .03), empty = (int)std::lround(size * (1 - full));
+    const BLENDFUNCTION faint{AC_SRC_OVER, 0, 60, AC_SRC_ALPHA}, solid{AC_SRC_OVER, 0, 255, AC_SRC_ALPHA};
+    if (empty > 0) GdiAlphaBlend(dc, x, y, size, empty, pic, 0, 0, size, empty, faint);
+    if (empty < size) GdiAlphaBlend(dc, x, y + empty, size, size - empty, pic, 0, empty, size, size - empty, solid);
+    BitBlt(to, 0, 0, w, hh, dc, 0, 0, SRCCOPY);
+    SelectObject(pic, was); SelectObject(dc, old);
+    DeleteObject(page); DeleteDC(pic); DeleteDC(dc);
+}
+
+LRESULT CALLBACK cover_proc(HWND h, UINT m, WPARAM w, LPARAM l) {
+    if (m == WM_ERASEBKGND) return 1;
+    if (m == WM_TIMER) { InvalidateRect(h, nullptr, FALSE); return 0; }
+    if (m == WM_PAINT) { PAINTSTRUCT ps; HDC dc = BeginPaint(h, &ps); paint_opening(h, dc); EndPaint(h, &ps); return 0; }
+    if (m == WM_NCHITTEST) return HTTRANSPARENT; // the window can be moved and closed meanwhile
+    return DefWindowProcW(h, m, w, l);
 }
 
 LRESULT CALLBACK main_proc(HWND h, UINT m, WPARAM w, LPARAM l) {
@@ -192,6 +236,7 @@ void fit_panel() {
     RECT r; GetClientRect(g_panel, &r);
     r.top += grip();
     g_ctl->put_Bounds(r);
+    if (g_cover) SetWindowPos(g_cover, HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
 }
 
 void back_color() { // shows until the page has drawn, white otherwise
@@ -199,15 +244,19 @@ void back_color() { // shows until the page has drawn, white otherwise
     if (g_ctl && SUCCEEDED(g_ctl.As(&c2))) c2->put_DefaultBackgroundColor({255, GetRValue(g_back), GetGValue(g_back), GetBValue(g_back)});
 }
 
+void tie_browser(bool on);
 void open_panel_view() {
+    if (g_ctl || g_opening) return;
+    g_opening = true;
     bm::webview_environment([](ICoreWebView2Environment *env) {
-        if (!env) { bm::post_event('B', "The control panel needs the Microsoft Edge WebView2 runtime."); return; }
+        if (!env) { g_opening = false; bm::post_event('B', "The control panel needs the Microsoft Edge WebView2 runtime."); return; }
         env->CreateCoreWebView2Controller(g_panel, Callback<ICoreWebView2CreateCoreWebView2ControllerCompletedHandler>([](HRESULT hr, ICoreWebView2Controller *c) -> HRESULT {
-            if (FAILED(hr) || !c) { bm::post_event('B', "The control panel could not start."); return S_OK; }
+            if (FAILED(hr) || !c) { g_opening = false; bm::post_event('B', "The control panel could not start."); return S_OK; }
             g_ctl = c;
             back_color();
             c->put_ZoomFactor(g_zoom / 100.0);
             c->get_CoreWebView2(&g_web);
+            tie_browser(true);
             ComPtr<ICoreWebView2Settings> s;
             g_web->get_Settings(&s);
             s->put_AreDefaultContextMenusEnabled(FALSE); s->put_IsStatusBarEnabled(FALSE); s->put_AreDevToolsEnabled(FALSE);
@@ -238,7 +287,8 @@ void open_panel_view() {
                 return S_OK;
             }).Get(), &t);
             fit_panel();
-            c->put_IsVisible(g_panel_wanted);
+            c->put_IsVisible(TRUE); // or it would not draw
+            g_opening = false;
             g_web->Navigate(L"https://panel.bloodmilk.example/index.html");
             return S_OK;
         }).Get());
@@ -270,8 +320,9 @@ void place_panel(RECT want, bool max) {
     g_open_max = max;
 }
 LRESULT CALLBACK panel_proc(HWND h, UINT m, WPARAM w, LPARAM l) {
-    if (m == WM_CLOSE) { report_place(); g_panel_wanted = false; ShowWindow(h, SW_HIDE); if (g_ctl) g_ctl->put_IsVisible(FALSE); bm::post_event('P', "{\"cmd\":\"panel_closed\"}"); return 0; }
+    if (m == WM_CLOSE) { report_place(); g_panel_wanted = false; ShowWindow(h, SW_HIDE); if (g_ctl) g_ctl->put_IsVisible(!g_drawn); bm::post_event('P', "{\"cmd\":\"panel_closed\"}"); return 0; }
     if (m == WM_SIZE) fit_panel();
+    if (m == WM_SIZE && g_cover) MoveWindow(g_cover, 0, 0, LOWORD(l), HIWORD(l), TRUE);
     if (m == WM_ERASEBKGND) {
         RECT r; GetClientRect(h, &r);
         HBRUSH b = CreateSolidBrush(g_bar);
@@ -312,10 +363,18 @@ LRESULT CALLBACK hidden_proc(HWND h, UINT m, WPARAM w, LPARAM l) {
         case WM_BM_TOP: g_top = w != 0; SetWindowPos(g_win, g_top ? HWND_TOPMOST : HWND_NOTOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE); return 0;
         case WM_BM_PANEL:
             g_panel_wanted = w == 2 ? !g_panel_wanted : w != 0;
-            if (g_panel_wanted && !g_ctl) open_panel_view();
+            if (g_panel_wanted) open_panel_view();
+            if (g_panel_wanted && !g_drawn) { g_since = GetTickCount64(); SetTimer(g_cover, 1, 15, nullptr); }
             ShowWindow(g_panel, !g_panel_wanted ? SW_HIDE : g_open_max ? SW_SHOWMAXIMIZED : IsIconic(g_panel) ? SW_RESTORE : SW_SHOW);
             if (g_panel_wanted) g_open_max = false;
             if (g_panel_wanted) SetForegroundWindow(g_panel);
+            if (g_ctl) g_ctl->put_IsVisible(g_panel_wanted || !g_drawn);
+            return 0;
+        case WM_BM_PREPARE: open_panel_view(); return 0;
+        case WM_BM_DRAWN:
+            if (g_drawn) return 0;
+            g_drawn = true;
+            DestroyWindow(g_cover); g_cover = nullptr;
             if (g_ctl) g_ctl->put_IsVisible(g_panel_wanted);
             return 0;
         case WM_BM_PLACE: place_panel(g_place_want, g_place_max); return 0;
@@ -344,6 +403,32 @@ LRESULT CALLBACK hidden_proc(HWND h, UINT m, WPARAM w, LPARAM l) {
     return DefWindowProcW(h, m, w, l);
 }
 
+// Ends the browser with us, even after a crash. One left behind keeps its folder
+// busy, and the next start would wait for it with an empty settings window.
+HANDLE g_job;
+void tie_browser(bool on) {
+    if (!g_job) g_job = CreateJobObjectW(nullptr, nullptr);
+    JOBOBJECT_EXTENDED_LIMIT_INFORMATION l{};
+    l.BasicLimitInformation.LimitFlags = on ? JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE | JOB_OBJECT_LIMIT_SILENT_BREAKAWAY_OK : 0;
+    SetInformationJobObject(g_job, JobObjectExtendedLimitInformation, &l, sizeof l);
+    UINT32 id = 0;
+    if (!on || !g_web || FAILED(g_web->get_BrowserProcessId(&id))) return;
+    if (HANDLE p = OpenProcess(PROCESS_SET_QUOTA | PROCESS_TERMINATE, FALSE, id)) { AssignProcessToJobObject(g_job, p); CloseHandle(p); }
+}
+
+// Handles messages until the process ends, `done` says so or the time is up.
+void pump(HANDLE process, DWORD ms, bool (*done)()) {
+    const ULONGLONG end = GetTickCount64() + ms;
+    while (!done()) {
+        const ULONGLONG now = GetTickCount64();
+        if (now >= end) return;
+        const DWORD n = process ? 1 : 0;
+        if (MsgWaitForMultipleObjectsEx(n, &process, (DWORD)std::min<ULONGLONG>(end - now, 50), QS_ALLINPUT, MWMO_INPUTAVAILABLE) == WAIT_OBJECT_0 && n) return;
+        MSG m;
+        while (PeekMessageW(&m, nullptr, 0, 0, PM_REMOVE)) { TranslateMessage(&m); DispatchMessageW(&m); }
+    }
+}
+
 void host_main(int w, int h, HANDLE ready) {
     CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
     SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
@@ -359,13 +444,15 @@ void host_main(int w, int h, HANDLE ready) {
         c.hIcon = c.hIconSm = LoadIconW(inst, MAKEINTRESOURCEW(1));
         RegisterClassExW(&c);
     };
-    reg(L"BloodmilkOutput", main_proc, CS_DBLCLKS | CS_HREDRAW | CS_VREDRAW); reg(L"BloodmilkPanel", panel_proc, 0, BAR); reg(L"BloodmilkHost", hidden_proc, 0);
+    reg(L"BloodmilkOutput", main_proc, CS_DBLCLKS | CS_HREDRAW | CS_VREDRAW); reg(L"BloodmilkPanel", panel_proc, 0, BAR); reg(L"BloodmilkHost", hidden_proc, 0); reg(L"BloodmilkCover", cover_proc, 0);
     g_hidden = CreateWindowExW(0, L"BloodmilkHost", L"", 0, 0, 0, 0, 0, HWND_MESSAGE, nullptr, inst, nullptr);
     RECT r{0, 0, w, h};
     AdjustWindowRect(&r, WS_OVERLAPPEDWINDOW, FALSE);
     g_win = CreateWindowExW(0, L"BloodmilkOutput", g_title.c_str(), WS_OVERLAPPEDWINDOW, CW_USEDEFAULT, CW_USEDEFAULT, r.right - r.left, r.bottom - r.top, nullptr, nullptr, inst, nullptr);
     g_panel = CreateWindowExW(0, L"BloodmilkPanel", (g_title + L" controls").c_str(), WS_OVERLAPPEDWINDOW, 0, 0, 800, 600, nullptr, nullptr, inst, nullptr);
+    g_cover = CreateWindowExW(0, L"BloodmilkCover", L"", WS_CHILD | WS_VISIBLE | WS_CLIPSIBLINGS, 0, 0, 800, 600, g_panel, nullptr, inst, nullptr);
     place_panel({}, false);
+    { RECT c; GetClientRect(g_panel, &c); MoveWindow(g_cover, 0, 0, c.right, c.bottom, FALSE); }
     BOOL dark = TRUE;
     DwmSetWindowAttribute(g_win, 20 /* DWMWA_USE_IMMERSIVE_DARK_MODE */, &dark, sizeof dark);
     DwmSetWindowAttribute(g_panel, 20, &dark, sizeof dark);
@@ -387,10 +474,17 @@ void host_main(int w, int h, HANDLE ready) {
         if (r < 0) break;
         if (r) { TranslateMessage(&m); DispatchMessageW(&m); }
     }
+    ShowWindow(g_panel, SW_HIDE); ShowWindow(g_win, SW_HIDE);
+    if (g_opening) pump(nullptr, 3000, [] { return !g_opening; }); // closing it half made leaves its processes behind
+    HANDLE browser = nullptr;
+    if (g_web) { UINT32 id = 0; g_web->get_BrowserProcessId(&id); browser = id ? OpenProcess(SYNCHRONIZE, FALSE, id) : nullptr; }
     bm::browser_host_stop();
     if (g_ctl) g_ctl->Close();
     g_web.Reset(); g_ctl.Reset();
     bm::webview_release();
+    // The next start would wait for a browser that is still on its way out.
+    if (g_job) tie_browser(false); // a second Bloodmilk may be using it too
+    if (browser) { pump(browser, 3000, [] { return false; }); CloseHandle(browser); }
     DestroyWindow(g_panel); DestroyWindow(g_win); DestroyWindow(g_hidden);
     CoUninitialize();
 }
@@ -451,6 +545,8 @@ void bm_panel_frame(int32_t dark, int32_t bar, int32_t back) {
     g_bar = ref(bar); g_back = ref(back);
     PostMessageW(g_hidden, WM_BM_FRAME, dark, 0);
 }
+void bm_panel_prepare(void) { PostMessageW(g_hidden, WM_BM_PREPARE, 0, 0); }
+void bm_panel_drawn(void) { PostMessageW(g_hidden, WM_BM_DRAWN, 0, 0); }
 void bm_panel_window(int32_t action) { PostMessageW(g_hidden, WM_BM_WINDOW, action, 0); }
 void bm_panel_send(const uint8_t *json, size_t len) {
     { std::lock_guard<std::mutex> g(g_lock); if (g_sends.size() > 256) g_sends.pop_front(); g_sends.push_back(bm::str(json, len)); }

@@ -315,7 +315,7 @@ const pages = {
     const U = S.ui, look = () => { paint(); draw(); };
     return [el('h2', {}, 'Colours of this window'), pick('Mode', U, 'mode', [['system', 'Follow Windows'], ['dark', 'Dark'], ['light', 'Light']], null, look),
       check('Match the visuals', U, 'match_colors', 'Uses the colour scheme on screen, and changes with it.', look),
-      el('h2', {}, 'When Bloodmilk starts'), check('Open the settings', U, 'show_at_start'), check('Show the hint', U, 'hint', 'The line in the picture that says how to open the settings.'),
+      el('h2', {}, 'When Bloodmilk starts'), check('Open the settings', U, 'show_at_start'), check('Get this window ready', U, 'prepare', 'Loads it in the background, so it opens at once. Uses about 280 MB of memory.'), check('Show the hint', U, 'hint', 'The line in the picture that says how to open the settings.'),
       el('h2', {}, 'This window'), pick('Size of everything', U, 'size', [.8, .9, 1, 1.1, 1.25, 1.5].map(v => [v, Math.round(v * 100) + '%']), null, sized),
       check('Stay on top', U, 'on_top', 'Keeps the settings above the picture and other windows, handy in full screen.'), check('Animations', U, 'motion', 'Off also stops them for the logo and the play button.', look)];
   },
@@ -527,8 +527,13 @@ let toastTimer;
 function toast(t) { $('toast').textContent = t; $('toast').classList.add('show'); clearTimeout(toastTimer); toastTimer = setTimeout(() => $('toast').classList.remove('show'), 4500); }
 const span = s => s >= 86400 ? (s < 172800 ? '1 day' : Math.floor(s / 86400) + ' days') : s >= 3600 ? Math.floor(s / 3600) + ' h ' + Math.floor(s % 3600 / 60) + ' min' : s >= 60 ? Math.floor(s / 60) + ' min' : s + ' s';
 
+// Tells the app the page is complete. A hidden window may draw no frames, so it does not wait long for one.
+function ready() {
+  let told = false; const tell = () => { if (!told) send('drawn'); told = true; };
+  requestAnimationFrame(() => requestAnimationFrame(tell)); setTimeout(tell, 250);
+}
 function receive(m) {
-  if (m.t === 'full') { full = m; S = m.settings; paint(); if (draft && !draft.dirty) draft = null; draw(); }
+  if (m.t === 'full') { const first = !full; full = m; S = m.settings; paint(); if (draft && !draft.dirty) draft = null; draw(); if (first) ready(); }
   if (m.t === 'note') toast(m.text);
   if (m.t === 'update') { update = m; draw(); }
   if (m.t === 'live' && full) {
