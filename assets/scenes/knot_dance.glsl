@@ -25,3 +25,4 @@ vec4 warp(vec2 uv) {
     return vec4(min(old + c * STEP * 0.6, 4.0), 1.0);
 }
 vec4 comp(vec2 uv) { return vec4(prev(uv).rgb, 1.0); }
+vec2 path(float t) { return ring(t, 0.74 + 0.08 * BASS); }

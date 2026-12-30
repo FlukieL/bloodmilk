@@ -23,3 +23,4 @@ vec4 comp(vec2 uv) {
     c += (pal(0.4) + 0.3) * exp(-r * 9.0) * (0.7 + 1.4 * BASS) + pal(0.2) * exp(-r * 3.0) * 0.22 * (0.4 + BEAT);
     return vec4(c, 1.0);
 }
+vec2 path(float t) { return rot(-0.35) * (ring(t, 0.95 + 0.05 * BASS) / vec2(1.0, 1.0 + 2.2 * param(1))); }

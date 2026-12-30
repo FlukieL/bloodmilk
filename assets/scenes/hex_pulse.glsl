@@ -20,3 +20,4 @@ vec4 comp(vec2 uv) {
     c += pal(0.4 + r * 0.03) * line(edge, 0.015) * (0.06 + 0.5 * ring);
     return vec4(c, 1.0);
 }
+vec2 path(float t) { return ring(t, 0.55 + 0.10 * BEAT); }

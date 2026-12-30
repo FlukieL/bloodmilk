@@ -75,6 +75,15 @@ pub struct App {
     pub slider: u64 = 0
     /// Seconds until the panel is told about changes made with keys, 0 = nothing to tell.
     pub full_in: f32 = 0.0
+    /// Colours chosen by the playlist or the random key, over the picked scheme.
+    pub tint: Option<bloodmilk.theme.Theme> = .None
+    pub tint_key: str = ""
+    pub tint_scene: str = ""
+    pub tint_age: f32 = 0.0
+    pub pinned: bool = false
+    /// Seconds left of the last loud moment, and how far the second layer has faded in.
+    pub loud_left: f32 = 0.0
+    pub layer_shown: f32 = 0.0
     /// The frame limit in force, 0 = none.
     pub pace: i32 = 0
     pub driver_limit: i32 = 0
@@ -135,6 +144,7 @@ pub fn App.apply(mut a: App, move next: bloodmilk.config.Settings, first: bool) 
             bloodmilk.native.Host.browser_close(i.to_i32())
         }
     }
+    if next.look.theme != a.set.look.theme { a.tint = .None }
     a.set = move next
     a.set_pace()
 }
@@ -187,6 +197,47 @@ pub fn App.settle(mut a: App) needs { bloodmilk.native.Gpu } {
     a.cast[0].free()
     a.cast.swap(0, 1)
     a.cast.truncate(1)
+}
+
+/// Follows the playlist's colour choice.
+priv fn App.color(mut a: App, dt: f32) {
+    let list = a.set.current_playlist()
+    let key = "${list.name}|${list.colors}|${std.text.join(list.themes, "|")}"
+    for p in list.pins { key.push("|${p.scene}=${p.theme}") }
+    let scene = a.showing()
+    let moved = scene != a.tint_scene
+    let fresh = key != a.tint_key
+    a.tint_age += dt
+    let timed = list.colors != "keep" && list.color_seconds > 0.0
+    let up = timed && a.tint_age >= list.color_seconds && !a.pinned
+    if !moved && !fresh && !up { return }
+    a.tint_scene = scene.clone()
+    a.tint_key = key
+    for p in list.pins { if p.scene == scene && !p.theme.is_empty() {
+        a.tint = .Some(a.set.theme_named(p.theme))
+        a.pinned = true
+        return
+    } }
+    let was = a.pinned
+    a.pinned = false
+    if list.colors == "keep" {
+        if fresh || was { a.tint = .None }
+        return
+    }
+    if timed && !fresh && !was && !up { return }
+    a.tint_age = 0.0
+    if list.colors == "invent" {
+        a.tint = .Some(bloodmilk.theme.invent(mut a.rng))
+        return
+    }
+    let names: Vec<str> = []
+    for n in a.set.theme_names() { if list.themes.is_empty() || list.themes.contains(n) { names.push(n.clone()) } }
+    if bloodmilk.show.next_scene(names, a.theme_name(), list.colors == "random", 1, mut a.rng) is .Some(n) { a.tint = .Some(a.set.theme_named(n)) }
+}
+
+/// The colour scheme on screen, events aside.
+pub fn App.theme_name(a: App) -> str {
+    if a.tint is .Some(t) { t.name.clone() } else { a.set.look.theme.clone() }
 }
 
 pub fn App.showing(a: App) -> str {
@@ -254,8 +305,8 @@ pub fn App.send_live(a: App) needs { bloodmilk.native.Audio, bloodmilk.native.Gp
     let left = if a.set.auto { std.f32.max(a.set.current_playlist().seconds - a.played, 0.0) } else { -1.0 }
     bloodmilk.native.Host.send(std.json.encode(bloodmilk.panel.Live {
         fps: a.fps, gpu_ms: bloodmilk.native.Gpu.ms(), width: a.stage.w, height: a.stage.h, scale: a.scale,
-        scene: a.showing(), left, main, layer: side,
-        main_state: bloodmilk.native.Audio.state(0), layer_state: bloodmilk.native.Audio.state(1),
+        scene: a.showing(), theme: if a.event_theme.is_empty() { a.theme_name() } else { a.event_theme.clone() }, left, main, layer: side,
+        main_state: bloodmilk.native.Audio.state(0), layer_state: bloodmilk.native.Audio.state(1), loud: a.side.loud, layer_shown: a.layer_shown,
         beat: a.main.beat, bpm: a.main.bpm, event: a.event_name.clone(), upcoming: a.upcoming.clone(), upcoming_in: a.upcoming_in,
     }))
 }
@@ -374,8 +425,9 @@ pub fn App.draw(mut a: App, w: i32, h: i32, dt: f32) needs { bloodmilk.native.Gp
     a.stage.clock((a.time - std.f64.floor(a.time / 1000.0) * 1000.0).to_f32(), dt)
     a.stage.upload_audio(a.main, a.side)
 
-    let theme = if a.event_theme.is_empty() { a.set.look.theme.clone() } else { a.event_theme.clone() }
-    let want = bloodmilk.theme.flat(a.set.theme_named(theme))
+    a.color(dt)
+    let theme = if !a.event_theme.is_empty() { a.set.theme_named(a.event_theme) } else if a.tint is .Some(t) { t.clone() } else { a.set.theme_named(a.set.look.theme) }
+    let want = bloodmilk.theme.flat(theme)
     for i in 0..20 {
         a.palette[i] = bloodmilk.analysis.ease(a.palette[i], want[i], 2.5, dt)
         a.stage.u.f[bloodmilk.gfx.PAL + i] = a.palette[i]
@@ -390,7 +442,14 @@ pub fn App.draw(mut a: App, w: i32, h: i32, dt: f32) needs { bloodmilk.native.Gp
     let first = a.act("cast", 0, dt)
     let second = if a.cast.len() > 1 { a.act("cast", 1, dt) } else { 0 }
 
-    let side = a.set.audio.layer.on && a.set.layer.opacity > 0.0
+    if !a.cast.is_empty() { a.stage.paths = [a.cast[0].path, a.cast[a.cast.len() - 1].path] }
+    a.stage.path_mix = std.f32.min(a.moved, 1.0)
+
+    a.loud_left = bloodmilk.show.hold_layer(a.loud_left, a.side.loud, a.set.layer.threshold, a.set.layer.hold, dt)
+    let up = !a.set.layer.when_loud || a.loud_left > 0.0
+    a.layer_shown = bloodmilk.analysis.ease(a.layer_shown, if up { 1.0 } else { 0.0 }, if up { 14.0 } else { 4.0 }, dt)
+    let shown = a.set.layer.opacity * a.layer_shown
+    let side = a.set.audio.layer.on && shown > 0.004
     if side && (a.layer.is_empty() || a.layer[0].id != a.set.layer.scene) {
         if !a.layer.is_empty() { a.layer[0].free() }
         a.layer.truncate(0)
@@ -403,7 +462,7 @@ pub fn App.draw(mut a: App, w: i32, h: i32, dt: f32) needs { bloodmilk.native.Gp
     if a.lib.index(a.transition) is .Some(i) { pipe = a.lib.scenes[i].comp }
     let params = a.params_for(a.transition)
     a.stage.mix(first, second, pipe, params, std.f32.min(a.moved, 1.0), a.main)
-    if layer > 0 { a.stage.over(layer, a.set.layer.opacity, a.set.layer.additive) }
+    if layer > 0 { a.stage.over(layer, shown, a.set.layer.additive) }
     if effect > 0 { a.stage.over(effect, 1.0, false) }
     a.stage.finish(a.set.look, a.set.perf)
 
@@ -554,11 +613,11 @@ priv fn App.adjust(mut a: App, action: str) {
 }
 
 priv fn App.step_theme(mut a: App, by: u64) {
-    let names: Vec<str> = []
-    for t in a.set.themes { names.push(t.name.clone()) }
-    for t in bloodmilk.theme.builtin() { names.push(t.name.clone()) }
+    let names = a.set.theme_names()
     let at: u64 = 0
-    for i in 0..names.len() { if names[i] == a.set.look.theme { at = i } }
+    let now = a.theme_name()
+    for i in 0..names.len() { if names[i] == now { at = i } }
+    a.tint = .None
     a.set.look.theme = names[(at + names.len() + by - 1) % names.len()].clone()
     a.flash("Colour scheme: ${a.set.look.theme}")
     a.changed()
@@ -627,6 +686,11 @@ pub fn App.perform(mut a: App, action: str) needs { std.sys.Fs, bloodmilk.native
         "shorter" => { a.step_time(-5.0) }
         "theme_next" => { a.step_theme(2) }
         "theme_prev" => { a.step_theme(0) }
+        "theme_random" => {
+            a.tint = .Some(bloodmilk.theme.invent(mut a.rng))
+            a.tint_age = 0.0
+            a.flash("New random colours")
+        }
         "texts" => {
             a.hide_text = !a.hide_text
             a.flash(on_off("Text", !a.hide_text))

@@ -19,3 +19,4 @@ vec4 warp(vec2 uv) {
     return vec4(min(old + c * STEP, 4.0), 1.0);
 }
 vec4 comp(vec2 uv) { return vec4(prev(uv).rgb * (0.95 + 0.4 * BEAT), 1.0); }
+vec2 path(float t) { float x = (t * 2.0 - 1.0) * ASPECT * 1.08; return vec2(x, (0.10 + 0.25 * u_slow.w) * sin(x * 1.6 + TIME * 0.8)); }

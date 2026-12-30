@@ -44,6 +44,7 @@ Play some music. The controls open on the first start, and with **F2** or a righ
 | Left, Right | Turn it down or up |
 | R | Reset the scene's sliders |
 | C, Shift+C | Next, previous colour scheme |
+| V | New random colours |
 | T, B, M | Text, browser overlays, second layer on or off |
 | 1 to 9, 0 | Start an event, stop it |
 | F12 | Screenshot |
@@ -51,6 +52,12 @@ Play some music. The controls open on the first start, and with **F2** or a righ
 Change any of them under **Keys** in the controls.
 
 **Playlists:** under **Scenes**, drag scenes from the list into the playlist, drag them into order, give it a name and save.
+
+**Colours:** each playlist can keep one colour scheme, go through several, pick at random, or make up new colours, with every scene or on a timer. Beside a scene in the playlist you can also choose the scheme it always uses.
+
+**Text:** under **Text**, set **Shape** to follow the scene, and the words bend around what is on screen, such as the edge of the record or the sun. A circle and a moving wave work in every scene.
+
+**Second layer:** under **Audio**, **Only when it is loud** hides it until its input passes the level you set.
 
 **Frame rate:** Bloodmilk follows your display. If it stays lower, look under **Performance**: it says so when NVIDIA's driver is set to limit it.
 

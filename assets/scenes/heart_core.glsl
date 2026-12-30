@@ -31,3 +31,4 @@ vec4 comp(vec2 uv) {
     c += pal(0.15) * glow * 0.012 * (0.5 + 2.0 * u_slow.x);
     return vec4(c, 1.0);
 }
+vec2 path(float t) { float r = 1.0 + 0.18 * BASS + 0.10 * BEAT; return ring(t, 1.5 * r / sqrt(7.29 - r * r)); }

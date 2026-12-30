@@ -48,11 +48,16 @@ pub struct Live {
     pub height: i32
     pub scale: f32
     pub scene: str
+    /// The colour scheme in use, which a playlist or an event may have changed.
+    pub theme: str
     pub left: f32
     pub main: Vec<f32>
     pub layer: Vec<f32>
     pub main_state: i32
     pub layer_state: i32
+    pub loud: f32
+    /// 0..1, how far the second layer has faded in.
+    pub layer_shown: f32
     pub beat: f32
     pub bpm: f32
     pub event: str

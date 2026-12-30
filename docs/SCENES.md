@@ -72,6 +72,12 @@ vec4 warp(vec2 uv) {
 vec4 comp(vec2 uv) { return vec4(prev(uv).rgb, 1.0); }
 ```
 
+Text can follow your scene. Define `path` to say where it goes: `t` runs from 0 to 1 along the line, and the answer is a point like the ones `centre` gives. It can use the sound and the sliders, but keep it smooth, or nobody can read the words. Text sits on the left side of the direction of travel, so left to right puts it on top. If the ends meet, text can travel round. Scenes without `path` use a gentle wave.
+
+```glsl
+vec2 path(float t) { return ring(t, 0.5 + 0.1 * BASS); } // a circle, clockwise, t = 0.5 at the top
+```
+
 Layers and events return alpha: 0 shows the scene below, 1 covers it.
 
 ## What you can use

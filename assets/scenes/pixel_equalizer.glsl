@@ -16,3 +16,13 @@ vec4 comp(vec2 uv) {
     c += tint * cell * exp(-abs(y - fall) * rows * 0.9) * (1.0 - lit) * (0.05 + 0.6 * TREBLE);
     return vec4(c, 1.0);
 }
+vec2 path(float t) { // rests on the bars
+    float y = 0.0, sum = 0.0;
+    for (int i = -36; i <= 36; i++) { // smoothed a lot, or the letters could not be read
+        float x = clamp(t + float(i) * 0.01, 0.0, 1.0), w = exp(-float(i * i) * 0.0033);
+        x = param(1) > 0.5 ? abs(x * 2.0 - 1.0) : x;
+        y += w * pow(spectrum(x * 0.9 + 0.01), 0.85); sum += w;
+    }
+    y /= sum;
+    return vec2((t * 2.0 - 1.0) * ASPECT, 1.92 * y - 0.90);
+}

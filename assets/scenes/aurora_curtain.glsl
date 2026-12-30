@@ -19,3 +19,8 @@ vec4 comp(vec2 uv) {
     c = mix(c, pal(0.7) * 0.012, smoothstep(hill + 0.004, hill - 0.004, p.y));
     return vec4(c, 1.0);
 }
+vec2 path(float t) { // over the hills
+    float x = (t * 2.0 - 1.0) * ASPECT * 1.08, y = 0.0;
+    for (int i = -3; i <= 3; i++) y += fbm(vec2((x + float(i) * 0.05) * 1.7, 3.0)) / 7.0;
+    return vec2(x, -0.70 + 0.16 * y);
+}

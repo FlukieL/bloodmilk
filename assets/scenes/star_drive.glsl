@@ -21,3 +21,4 @@ vec4 comp(vec2 uv) {
     vec3 neb = pal(fbm(p + TIME * 0.03) + 0.2) * pow(fbm(p * 1.5 - TIME * 0.02), 3.0) * (0.4 + u_slow.x);
     return vec4(prev(uv).rgb + neb, 1.0);
 }
+vec2 path(float t) { return ring(t, 0.45 + 0.15 * BASS); }

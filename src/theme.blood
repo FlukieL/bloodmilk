@@ -24,6 +24,29 @@ pub fn builtin() -> Vec<Theme> {
     ]
 }
 
+fn hex(h: f32, s: f32, v: f32) -> str {
+    let out = "#"
+    for k in [0.0f32, 0.6666667, 0.3333333] {
+        let x: f32 = h + k
+        let ramp = std.f32.clamp(std.f32.abs((x - std.f32.floor(x)) * 6.0 - 3.0) - 1.0, 0.0, 1.0)
+        let n = (v * (1.0 - s + s * ramp) * 255.0 + 0.5).to_u64()
+        let digits = "0123456789abcdef"
+        out.push(digits[(n / 16)..(n / 16 + 1)])
+        out.push(digits[(n % 16)..(n % 16 + 1)])
+    }
+    out
+}
+
+/// Five new colours that go together: hues a set step apart, one light and one
+/// dark, so scenes keep their contrast.
+pub fn invent(mut rng: std.rand.Rng) -> Theme {
+    let h = rng.unit_f32()
+    let steps: [f32; 5] = [0.06, 0.1, 0.3333333, 0.42, 0.5]
+    let step = steps[rng.below(5)]
+    let s = 0.7 + 0.3 * rng.unit_f32()
+    Theme { name: "Random", colors: [hex(h, s, 0.95), hex(h + step, s, 1.0), hex(h + step * 0.5, 0.15, 1.0), hex(h, s, 0.42), hex(h + step * 2.0, s * 0.8, 1.0)] }
+}
+
 fn nibble(c: u8) -> Option<u32> {
     if c >= '0' && c <= '9' { return .Some((c - '0').to_u32()) }
     if c >= 'a' && c <= 'f' { return .Some((c - 'a').to_u32() + 10) }
@@ -54,6 +77,14 @@ pub fn flat(t: Theme) -> Vec<f32> {
         out.push(1.0)
     }
     out
+}
+
+test "invented colours are real colours" {
+    assert hex(0.0, 1.0, 1.0) == "#ff0000" && hex(0.3333333, 1.0, 1.0) == "#00ff00" && hex(0.6666667, 1.0, 1.0) == "#0000ff" && hex(0.2, 0.0, 1.0) == "#ffffff"
+    let r = std.rand.seeded(5)
+    let a = invent(mut r)
+    assert a.colors.len() == 5 && a.colors != invent(mut r).colors
+    for c in a.colors { assert c.len() == 7 }
 }
 
 test "colours" {

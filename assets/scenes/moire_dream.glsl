@@ -17,3 +17,4 @@ vec4 comp(vec2 uv) {
     }
     return vec4(c * (0.12 + 0.88 * v) * (1.0 + 0.6 * BEAT), 1.0);
 }
+vec2 path(float t) { return (0.3 + 0.7 * param(1)) * vec2(sin(TIME * 0.17) * 0.9, cos(TIME * 0.17 * 1.27) * 0.6) * 0.6 + ring(t, 0.45 + 0.05 * BASS); }

@@ -45,6 +45,7 @@ float keep(float k) { return pow(k, STEP); }            // k = share left after 
 vec2 centre(vec2 uv) { return (uv - 0.5) * vec2(2.0 * ASPECT, -2.0); } // y up, -1..1
 vec2 uncentre(vec2 p) { return p / vec2(2.0 * ASPECT, -2.0) + 0.5; }
 mat2 rot(float a) { float c = cos(a), s = sin(a); return mat2(c, s, -s, c); }
+vec2 ring(float t, float r) { return -r * vec2(sin(t * TAU), cos(t * TAU)); } // a circle for path(): clockwise, 0.5 at the top
 float hash(float n) { return fract(sin(n * 127.1) * 43758.5453); }
 float hash(vec2 p) { vec3 q = fract(p.xyx * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
 vec2 hash2(vec2 p) { return vec2(hash(p), hash(p + 71.7)); }

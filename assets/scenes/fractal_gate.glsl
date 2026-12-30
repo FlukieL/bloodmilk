@@ -37,3 +37,4 @@ vec4 comp(vec2 uv) {
     c += pal(0.3) * exp(-length(p) * 3.5) * smoothstep(3.0, 12.0, t) * (0.2 + BASS);
     return vec4(c, 1.0);
 }
+vec2 path(float t) { return rot(-0.3 * sin(TIME * 0.2)) * ring(t, 0.50 + 0.06 * BASS); }

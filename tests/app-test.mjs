@@ -2,17 +2,19 @@
 // Run: node tests/app-test.mjs   (needs tools/build.ps1 first; takes under a minute)
 // Pictures of every step land in build/app-test/pictures.
 import { spawn } from 'node:child_process';
-import { mkdirSync, rmSync, writeFileSync, readFileSync, readdirSync, copyFileSync, existsSync } from 'node:fs';
+import { mkdirSync, rmSync, writeFileSync, readFileSync, readdirSync, copyFileSync, existsSync, cpSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 const root = resolve(import.meta.dirname, '..'), out = join(root, 'build/app-test'), data = join(out, 'data'), pics = join(out, 'pictures');
 rmSync(out, { recursive: true, force: true });
 mkdirSync(data, { recursive: true }); mkdirSync(pics);
+// Shaders are cached by their source, so an earlier check saves compiling them all again.
+const cache = join(root, 'build/check-data/cache'); if (existsSync(cache)) cpSync(cache, join(data, 'cache'), { recursive: true, filter: f => !/input\.\w+$/.test(f) });
 writeFileSync(join(data, 'settings.json'), JSON.stringify({ updates: { check: false }, auto: false, events: [] }));
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const port = 9333;
-const app = spawn(join(root, 'build/app/Bloodmilk.exe'), ['--data', data, '--scene', 'plasma_veins', '--panel', '--demo'], { env: { ...process.env, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${port}` }, stdio: 'inherit' });
+const app = spawn(join(process.env.BLOODMILK_APP || join(root, 'build/app'), 'Bloodmilk.exe'), ['--data', data, '--scene', 'plasma_veins', '--panel', '--demo'], { env: { ...process.env, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${port}` }, stdio: 'inherit' });
 let exited = null; app.on('exit', c => exited = c);
 
 let failed = 0;
@@ -20,7 +22,7 @@ const ok = (name, good, extra = '') => { if (!good) failed++; console.log(`${goo
 async function until(f, ms = 5000) { const end = Date.now() + ms; let v; while (Date.now() < end) { try { v = await f(); if (v) return v; } catch {} await sleep(100); } return v; }
 
 try {
-  const target = await until(async () => (await (await fetch(`http://127.0.0.1:${port}/json`)).json()).find(t => t.url.includes('panel.bloodmilk.example')), 15000);
+  const target = await until(async () => (await (await fetch(`http://127.0.0.1:${port}/json`)).json()).find(t => t.url.includes('panel.bloodmilk.example')), 60000);
   if (!target) throw new Error('the panel did not open');
   const ws = new WebSocket(target.webSocketDebuggerUrl);
   await new Promise(r => ws.onopen = r);
@@ -94,6 +96,29 @@ try {
   await sleep(2500); await shot('overlays'); await picture('panel-text-open');
   ok('cards draw their fields', await js(`['Text','Overlays'].every(t => { tab = t; draw(); return !document.body.textContent.includes('[object') && document.querySelectorAll('.card .field').length > 10; })`)); await picture('panel-overlay-open');
   ok('second layer listens', await until(() => js('live.layer.some(x => x > 0.05)')));
+
+  // Second layer only when loud. The demo beat is loud enough for a low mark and never for the top.
+  await set(`S.browsers = []; S.layer.when_loud = true; S.layer.threshold = 1`); ok('the second layer hides while it is quiet', await until(() => js(`live.layer_shown < .02`)), await js('live.loud.toFixed(2)'));
+  await set(`S.layer.threshold = .2`); ok('and appears when it is loud', await until(() => js(`live.layer_shown > .9`)));
+  await set(`S.layer.when_loud = false; S.audio.layer.on = false`);
+
+  // Text on the scene's shape, also while one scene turns into another.
+  await set(`S.transition.seconds = 3; Object.assign(S.texts[0], { follow: 'scene', size: .1, travel: .1 })`);
+  await js(`send('play', { id: 'vinyl_groove' })`); await sleep(1500); await shot('text-between-scenes'); await sleep(2500); await shot('text-on-vinyl');
+  await js(`tab = 'Text'; draw()`); ok('text shape settings show', await js(`document.body.textContent.includes('Repeat along the line')`)); await picture('panel-text-shape');
+
+  // Colours that belong to the playlist.
+  const scheme = () => js('live.theme');
+  await js(`S.look.theme = 'Mono'; playingList().colors = 'list'; playingList().themes = ['Neon', 'Ember']; playingList().color_seconds = 0; tab = 'Playlists'; again()`);
+  await sleep(400);
+  ok('the playlist sets the colours', await until(async () => ['Neon', 'Ember'].includes(await scheme()))); const before = await scheme();
+  await js(`send('play', { id: 'glass_cells' })`); ok('and changes them with the scene', await until(async () => await scheme() !== before && ['Neon', 'Ember'].includes(await scheme()))); await picture('panel-playlist-colours');
+  await js(`playingList().colors = 'random'; playingList().themes = []; playingList().color_seconds = 2; again()`); await sleep(300); const seen = new Set(); for (let i = 0; i < 12; i++) { seen.add(await scheme()); await sleep(500); }
+  ok('random colours change on a timer', seen.size > 1, [...seen].join(', '));
+  await js(`playingList().colors = 'invent'; again()`); ok('new colours can be made up', await until(async () => await scheme() === 'Random'));
+  await js(`playingList().pins = [{ scene: 'heart_core', theme: 'Gold' }]; again(); send('play', { id: 'heart_core' })`); ok('a scene can bring its own colours', await until(async () => await scheme() === 'Gold'));
+  await js(`playingList().colors = 'keep'; playingList().pins = []; again()`); ok('and they can stay the same', await until(async () => await scheme() === 'Mono'));
+  await press('V'); ok('V makes new colours', await until(async () => await scheme() === 'Random'));
 
   const at = new Date(Date.now() + 7000), hms = [at.getHours(), at.getMinutes(), at.getSeconds()].map(x => String(x).padStart(2, '0')).join(':');
   await set(`S.browsers = []; S.texts = []; S.audio.layer.on = false; S.events = [{ on: true, name: 'Party', scene: 'event_fireworks', repeat: 'daily', date: '', time: '${hms}', seconds: 6, countdown: 5, text: 'Happy New Year!', theme: 'Gold' }]`);

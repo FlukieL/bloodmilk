@@ -5,7 +5,7 @@ $ErrorActionPreference = 'Stop'
 $version = [regex]::Match((Get-Content "$Root\src\version.blood" -Raw), 'CURRENT[^"]*"([^"]+)"').Groups[1].Value
 if (-not $version) { throw 'No version in src/version.blood' }
 if (-not $SkipBuild) { & "$PSScriptRoot\build.ps1" }
-$app = "$Root\build\app"; $stage = "$Root\build\stage"; $dist = "$Root\dist"; $work = "$Root\build\package-data"
+$stage = "$Root\build\stage"; $dist = "$Root\dist"; $work = "$Root\build\package-data"
 Remove-Item $stage, $work -Recurse -Force -ErrorAction Ignore
 New-Item -ItemType Directory -Force "$stage\Bloodmilk\cache", "$stage\Bloodmilk\licenses", $dist | Out-Null
 

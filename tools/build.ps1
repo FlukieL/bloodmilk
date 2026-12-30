@@ -3,7 +3,6 @@ param([switch]$Dev)
 $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot\env.ps1"
 & "$PSScriptRoot\native.ps1"
-$app = "$Root\build\app"
 New-Item -ItemType Directory -Force $app, "$app\tools" | Out-Null
 Push-Location $Root
 try {

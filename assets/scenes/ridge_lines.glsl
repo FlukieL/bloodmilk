@@ -19,3 +19,4 @@ vec4 comp(vec2 uv) {
     }
     return vec4(c, 1.0);
 }
+vec2 path(float t) { float x = (t * 2.0 - 1.0) * 0.95; return vec2(x, 0.56 + exp(-x * x * 5.0) * (0.04 + 0.16 * u_slow.x) * (0.3 + param(0))); }

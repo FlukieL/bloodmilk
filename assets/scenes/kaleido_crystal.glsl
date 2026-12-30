@@ -24,3 +24,4 @@ vec4 comp(vec2 uv) {
     vec3 c = prev(uv).rgb, e = abs(c - prev(uv + d).rgb) + abs(c - prev(uv - d).rgb);
     return vec4(c * 0.85 + e * 1.6 * (0.5 + TREBLE), 1.0);
 }
+vec2 path(float t) { return ring(t, 0.60 + 0.06 * BASS); }

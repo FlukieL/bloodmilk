@@ -52,7 +52,19 @@ pub struct Playlist {
     pub seconds: f32 = 30.0
     /// Hold the change until the next beat, for up to four seconds.
     pub on_beat: bool = true
+    /// keep = the scheme picked under Colours, list = `themes` in order,
+    /// random = any of `themes`, invent = new colours every time
+    pub colors: str = "keep"
+    /// Colour scheme names for list and random. Empty means all.
+    pub themes: Vec<str> = []
+    /// Seconds between colour changes, 0 = with every new scene.
+    pub color_seconds: f32 = 0.0
+    /// Scenes that always bring a scheme of their own.
+    pub pins: Vec<Pin> = []
 }
+
+@derive(std.Json)
+pub struct Pin { pub scene: str = "", pub theme: str = "" }
 
 @derive(std.Json)
 pub struct Transition {
@@ -65,7 +77,17 @@ pub struct Transition {
 pub struct SceneParams { pub scene: str = "", pub values: Vec<f32> = [] }
 
 @derive(std.Json)
-pub struct Layer { pub scene: str = "layer_halo", pub opacity: f32 = 0.9, pub additive: bool = true }
+pub struct Layer {
+    pub scene: str = "layer_halo"
+    pub opacity: f32 = 0.9
+    pub additive: bool = true
+    /// Only show it while its own sound is at least `threshold` loud.
+    pub when_loud: bool = false
+    /// 0 = -60 dB, 1 = as loud as sound gets.
+    pub threshold: f32 = 0.7
+    /// Seconds it stays after the last loud moment.
+    pub hold: f32 = 1.5
+}
 
 @derive(std.Json)
 pub struct Text {
@@ -94,6 +116,17 @@ pub struct Text {
     pub shimmer: f32 = 0.0
     /// Also draw into the scene, so its motion smears the text.
     pub feed: bool = false
+    /// "" = straight, scene = the shape the scene gives in its path function,
+    /// circle = a ring around x, y, wave = a curve that moves with the music
+    pub follow: str = ""
+    /// Size of the circle, as a share of half the height.
+    pub radius: f32 = 0.6
+    /// Distance from the line in text heights. Negative is the other side.
+    pub offset: f32 = 0.6
+    /// How fast it moves along the line. Negative is backwards.
+    pub travel: f32 = 0.0
+    /// Fill the line with copies.
+    pub repeat: bool = false
 }
 
 @derive(std.Json)
@@ -190,10 +223,18 @@ pub fn Settings.tidy(mut s: Settings) {
     s.audio.layer.gain = fix(s.audio.layer.gain, 0.0, 20.0)
     s.transition.seconds = fix(s.transition.seconds, 0.0, 30.0)
     if s.playlists.is_empty() { s.playlists.push(Playlist {}) }
-    for p in mut s.playlists { p.seconds = fix(p.seconds, 2.0, 86400.0) }
+    for p in mut s.playlists {
+        p.seconds = fix(p.seconds, 2.0, 86400.0)
+        p.color_seconds = fix(p.color_seconds, 0.0, 86400.0)
+    }
+    s.layer.threshold = fix(s.layer.threshold, 0.0, 1.0)
+    s.layer.hold = fix(s.layer.hold, 0.0, 60.0)
     for t in mut s.texts {
         t.size = fix(t.size, 0.01, 1.0)
         t.outline = fix(t.outline, 0.0, 20.0)
+        t.radius = fix(t.radius, 0.05, 2.0)
+        t.offset = fix(t.offset, -4.0, 4.0)
+        t.travel = fix(t.travel, -2.0, 2.0)
     }
     while s.browsers.len() > 8 { let _ = try s.browsers.pop() }
     for b in mut s.browsers {
@@ -213,6 +254,14 @@ pub fn Settings.tidy(mut s: Settings) {
 pub fn Settings.current_playlist(s: Settings) -> Playlist {
     for p in s.playlists { if p.name == s.playlist { return p.clone() } }
     s.playlists[0].clone()
+}
+
+/// The user's schemes, then the built-in ones.
+pub fn Settings.theme_names(s: Settings) -> Vec<str> {
+    let out: Vec<str> = []
+    for t in s.themes { out.push(t.name.clone()) }
+    for t in bloodmilk.theme.builtin() { out.push(t.name.clone()) }
+    out
 }
 
 pub fn Settings.theme_named(s: Settings, name: str) -> bloodmilk.theme.Theme {

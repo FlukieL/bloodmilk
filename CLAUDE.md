@@ -5,7 +5,7 @@ A Windows music visualizer in Blood, with a small C++ layer. Read [docs/ARCHITEC
 ## Commands (PowerShell 7)
 
 - `tools/setup.ps1` once, to fetch the pinned tools into `.tools`.
-- `tools/build.ps1` builds into `build/app`, in seconds.
+- `tools/build.ps1` builds into `build/app`, in seconds. If Bloodmilk is running from there, leave it alone: set `$env:BLOODMILK_APP` to another folder in `build`, and building, testing and packaging all use that.
 - `tools/test.ps1` runs the Blood tests, compiles every shader and drives the real app. Run it before saying a change works. It opens windows for about a minute.
 - See a change: `build/app/Bloodmilk.exe --data build/testdata --demo --scene ID --seconds 3 --shot build/a.png`, then look at the picture. `--tour DIR` photographs everything, and `tools/contact-sheet.ps1` joins the pictures.
 - Always pass `--data` with a folder in `build`, so tests never touch the user's own settings.

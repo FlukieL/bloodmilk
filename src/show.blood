@@ -34,6 +34,20 @@ pub fn due(played: f32, seconds: f32, on_beat: bool, beat_now: bool) -> bool {
     played >= seconds && (!on_beat || beat_now || played >= seconds + 4.0)
 }
 
+/// Seconds left for the second layer: refilled while loud, then counting down.
+pub fn hold_layer(left: f32, loud: f32, threshold: f32, hold: f32, dt: f32) -> f32 {
+    if loud >= threshold { std.f32.max(hold, 0.05) } else { std.f32.max(left - dt, 0.0) }
+}
+
+test "a loud moment keeps the layer for a while" {
+    let left = hold_layer(0.0, 0.5, 0.7, 1.0, 0.1)
+    assert left == 0.0
+    left = hold_layer(left, 0.8, 0.7, 1.0, 0.1)
+    assert left == 1.0
+    for i in 0..5 { left = hold_layer(left, 0.2, 0.7, 1.0, 0.1) }
+    assert left > 0.4 && left < 0.6
+}
+
 test "list order goes both ways and wraps" {
     let r = std.rand.seeded(1)
     let p: Vec<str> = ["a", "b", "c"]

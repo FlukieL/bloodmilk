@@ -61,6 +61,19 @@ function listTools(list, i) {
   return el('div', { className: 'row' }, button('Duplicate', () => { list.splice(i + 1, 0, structuredClone(list[i])); again(); }), button('Remove', () => { list.splice(i, 1); again(); }, { className: 'quiet' }));
 }
 
+// ---- Colours of the playing playlist ----
+const allThemes = () => [...S.themes, ...full.themes];
+const playingList = () => S.playlists.find(x => x.name === S.playlist) || S.playlists[0];
+function swatch(t) { const s = el('span', { className: 'swatch' }); s.style.background = `linear-gradient(90deg, ${t.colors.join(', ')})`; return s; }
+function colorChoice(p) {
+  const every = { v: p.color_seconds > 0 ? 'time' : 'scene' };
+  return [el('h2', {}, `Colours in "${p.name}"`),
+    pick('Colours', p, 'colors', [['keep', 'Stay the same'], ['list', 'Go through colour schemes in order'], ['random', 'Random colour schemes'], ['invent', 'New random colours every time']], p.colors === 'invent' ? 'Makes up five matching colours at each change.' : null, draw),
+    p.colors !== 'keep' && [pick('Change', every, 'v', [['scene', 'With every scene'], ['time', 'On a timer']], null, v => { p.color_seconds = v === 'time' ? 20 : 0; again(); }), p.color_seconds > 0 && range('Every', p, 'color_seconds', 2, 300, 1, null, v => v + ' s')],
+    (p.colors === 'list' || p.colors === 'random') && [el('p', {}, 'Tick the schemes to use. With none ticked, all of them are used.'),
+      el('div', { className: 'checks', id: 'playlist-themes' }, allThemes().map(t => el('label', {}, el('input', { type: 'checkbox', checked: p.themes.includes(t.name), onchange: e => { p.themes = allThemes().map(x => x.name).filter(n => n === t.name ? e.target.checked : p.themes.includes(n)); changed(); } }), swatch(t), t.name)))]];
+}
+
 // ---- Scene list and playlist builder ----
 let filter = '', list = null, draft = null, drag = null;
 const sceneName = id => (full.scenes.find(s => s.id === id) || { name: id }).name;
@@ -76,7 +89,7 @@ function rows() {
     el('button', { type: 'button', 'data-scene': s.id, title: 'Play', className: 'play ' + (s.error ? 'bad ' : '') + (s.id === live.scene ? 'on' : ''), onclick: () => send('play', { id: s.id }) }, thumb(s), el('span', {}, s.name, el('small', {}, s.user ? 'Yours' : s.author))),
     button('+', () => { place(s.id, Infinity); }, { title: 'Add to the playlist', className: 'quiet', 'aria-label': `Add ${s.name} to the playlist` }))) : [el('p', {}, 'No scene has that name.')];
 }
-function newDraft(p) { draft = { name: p.scenes.length ? p.name : '', scenes: [...p.scenes], dirty: false }; }
+function newDraft(p) { draft = { name: p.scenes.length ? p.name : '', scenes: [...p.scenes], pins: Object.fromEntries(p.pins.map(x => [x.scene, x.theme])), dirty: false }; }
 // Puts a scene at a position. One already in the list moves there.
 function place(id, at) {
   const was = draft.scenes.indexOf(id);
@@ -89,7 +102,8 @@ function saveDraft() {
   let name = draft.name.trim(), n = 1;
   if (!name) do name = 'Playlist ' + ++n; while (S.playlists.some(p => p.name === name));
   const old = S.playlists.find(p => p.name === name), now = S.playlists.find(p => p.name === S.playlist) || S.playlists[0];
-  if (old) old.scenes = [...draft.scenes]; else S.playlists.push({ ...structuredClone(now), name, scenes: [...draft.scenes] });
+  const pins = draft.scenes.filter(id => draft.pins[id]).map(id => ({ scene: id, theme: draft.pins[id] }));
+  if (old) Object.assign(old, { scenes: [...draft.scenes], pins }); else S.playlists.push({ ...structuredClone(now), name, scenes: [...draft.scenes], pins });
   S.playlist = name; draft = null; again(); toast(`Saved and playing "${name}".`);
 }
 function builder() {
@@ -103,6 +117,7 @@ function builder() {
   zone.ondrop = e => { if (!drag) return; e.preventDefault(); const id = drag.id; drag = null; place(id, at(e)); };
   zone.append(...(draft.scenes.length ? draft.scenes.map((id, i) => el('div', { className: 'item', draggable: true, 'data-pick': id, ondragstart: e => { drag = { id, from: true }; e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', id); }, ondragend: () => { drag = null; } },
     el('span', { className: 'num' }, i + 1), thumb(full.scenes.find(s => s.id === id)), el('span', { className: 'grow' }, sceneName(id)),
+    el('select', { className: 'pin', title: 'Colours for this scene', 'aria-label': 'Colours for ' + sceneName(id), onchange: e => { draft.pins[id] = e.target.selectedIndex ? allThemes()[e.target.selectedIndex - 1].name : ''; draft.dirty = true; redraft(); } }, el('option', { selected: !draft.pins[id] }, 'Any colours'), allThemes().map(t => el('option', { selected: draft.pins[id] === t.name }, t.name))),
     button('↑', () => place(id, i - 1), { disabled: !i, className: 'quiet', 'aria-label': 'Move up' }), button('↓', () => place(id, i + 2), { disabled: i === draft.scenes.length - 1, className: 'quiet', 'aria-label': 'Move down' }),
     button('×', () => { draft.scenes.splice(i, 1); draft.dirty = true; redraft(); }, { className: 'quiet', 'aria-label': 'Remove ' + sceneName(id) }))) : [el('p', {}, 'Drag scenes here from the list, or press + beside one.')]));
   return [el('h2', {}, 'Playlist'),
@@ -158,7 +173,7 @@ const pages = {
       el('p', {}, p.scenes.length ? `${p.scenes.length} scenes: ${p.scenes.map(sceneName).join(', ')}.` : 'Plays every scene, new ones included.'),
       el('div', { className: 'row' }, button(p.scenes.length ? 'Edit its scenes' : 'Build a playlist', () => { draft = null; tab = 'Scenes'; draw(); }), button('Delete', () => { S.playlists = S.playlists.filter(x => x !== p); S.playlist = S.playlists[0].name; draft = null; again(); }, { disabled: S.playlists.length < 2, className: 'quiet' })),
       range('Time per scene', p, 'seconds', 5, 300, 1, null, v => v + ' s'), check('Shuffle', p, 'shuffle', 'Off plays the scenes in the order of the list.'), check('Change on the beat', p, 'on_beat', 'Waits up to four seconds for a beat.'),
-      el('h2', {}, 'Transitions'), range('Length', S.transition, 'seconds', 0, 15, 0.1, null, v => (+v).toFixed(1) + ' s'),
+      colorChoice(p), el('h2', {}, 'Transitions'), range('Length', S.transition, 'seconds', 0, 15, 0.1, null, v => (+v).toFixed(1) + ' s'),
       el('p', {}, 'Ticked transitions are picked at random. With none ticked, all of them are used.'),
       el('div', { className: 'checks' }, ofKind('transition').map(t => el('label', {}, el('input', { type: 'checkbox', checked: S.transition.modes.includes(t.id), onchange: e => { S.transition.modes = S.transition.modes.filter(x => x !== t.id); if (e.target.checked) S.transition.modes.push(t.id); changed(); } }), t.name))), el('p'),
       ofKind('transition').filter(t => t.params.length).map(t => card('t' + t.id, t.name, 'sliders', sceneParams(t.id))), broken(ofKind('transition'))];
@@ -176,7 +191,8 @@ const pages = {
   },
   Colours() {
     const L = S.look, all = [...S.themes, ...full.themes];
-    return [el('h2', {}, 'Colour scheme'),
+    const p = playingList();
+    return [colorChoice(p), el('h2', {}, 'Colour scheme'), p.colors !== 'keep' && el('p', {}, 'Picking one here lasts until the playlist changes the colours again.'),
       el('div', { className: 'themes' }, all.map(t => { const sw = el('span', { className: 'swatch' }); sw.style.background = `linear-gradient(90deg, ${t.colors.join(', ')})`; return el('button', { type: 'button', 'aria-pressed': t.name === L.theme, onclick: () => { L.theme = t.name; again(); } }, sw, t.name); })),
       button('Make my own from this one', () => { const from = all.find(t => t.name === L.theme) || all[0]; let n = 1, name; do name = 'My scheme ' + n++; while (all.some(t => t.name === name)); S.themes.unshift({ name, colors: [...from.colors] }); L.theme = name; openCards.add('th' + name); again(); }),
       S.themes.map((t, i) => card('th' + t.name, t.name, 'yours', el('div', { className: 'row' }, t.colors.map((c, k) => el('input', { type: 'color', value: c, 'aria-label': 'Colour ' + (k + 1), oninput: e => { t.colors[k] = e.target.value; changed(); } }))), button('Remove', () => { S.themes.splice(i, 1); if (L.theme === t.name) L.theme = 'Bloodmilk'; again(); }, { className: 'quiet' }))),
@@ -185,10 +201,12 @@ const pages = {
   },
   Text() {
     return [el('h2', {}, 'Text and logos'), el('p', {}, 'Titles, names and pictures over the visuals. Drop a PNG or JPG onto the picture window to add a logo.'),
-      button('Add text', () => { openCards.add('x' + S.texts.length); S.texts.push({ on: true, text: 'Your text', image: '', font: 'Segoe UI', size: .08, weight: 700, italic: false, color: '#ffffff', scheme: false, opacity: 1, x: .5, y: .9, outline: 0, outline_color: '#000000', glow: .5, glow_color: '#c4122f', pulse: .15, wobble: 0, shimmer: 0, feed: false }); again(); }, { className: 'main' }), el('p'),
+      button('Add text', () => { openCards.add('x' + S.texts.length); S.texts.push({ on: true, text: 'Your text', image: '', font: 'Segoe UI', size: .08, weight: 700, italic: false, color: '#ffffff', scheme: false, opacity: 1, x: .5, y: .9, outline: 0, outline_color: '#000000', glow: .5, glow_color: '#c4122f', pulse: .15, wobble: 0, shimmer: 0, feed: false, follow: '', radius: .6, offset: .6, travel: 0, repeat: false }); again(); }, { className: 'main' }), el('p'),
       S.texts.map((t, i) => card('x' + i, t.image ? t.image.split(/[\\/]/).pop() : t.text || 'Empty', t.on ? '' : 'hidden', check('Show', t, 'on'),
         t.image ? text('Picture file', t, 'image') : [field('Text', el('textarea', { rows: 2, value: t.text, oninput: e => { t.text = e.target.value; changed(); } })), text('Font', t, 'font', 'Any font installed on this PC.'), range('Weight', t, 'weight', 100, 900, 100), check('Italic', t, 'italic'), check('Use the colour scheme', t, 'scheme'), color('Colour', t, 'color')],
-        percent('Size', t, 'size', 0.02, 1), percent('Across', t, 'x'), percent('Down', t, 'y'), percent('Opacity', t, 'opacity'),
+        pick('Shape', t, 'follow', [['', 'Straight'], ['scene', 'Follow the scene'], ['circle', 'Around a circle'], ['wave', 'On a moving wave']], t.follow === 'scene' ? 'Bends around the shapes in each scene, such as the edge of a ring. Scenes without one use a gentle wave.' : null, draw),
+        percent('Size', t, 'size', 0.02, 1), percent(t.follow === 'scene' || t.follow === 'wave' ? 'Place along the line' : 'Across', t, 'x'), percent(t.follow === 'scene' ? 'Down, when on a wave' : 'Down', t, 'y'),
+        t.follow === 'circle' && percent('Circle size', t, 'radius', 0.1, 1.5), t.follow && [range('Distance from the line', t, 'offset', -2, 2, 0.05), percent('Travel', t, 'travel', -1, 1, 'Moves the text along the line. Below zero goes the other way.'), check('Repeat along the line', t, 'repeat')], percent('Opacity', t, 'opacity'),
         range('Outline', t, 'outline', 0, 12, 0.5), color('Outline colour', t, 'outline_color'), percent('Glow', t, 'glow', 0, 2), color('Glow colour', t, 'glow_color'),
         percent('Pulse on beats', t, 'pulse'), percent('Wobble', t, 'wobble'), percent('Shimmer', t, 'shimmer'), check('Melt into the scene', t, 'feed', 'The scene drags the text along. Works in scenes with trails.'), listTools(S.texts, i)))];
   },
@@ -216,6 +234,8 @@ const pages = {
     const meter = k => el('div', { className: 'meter' }, ['Bass', 'Mids', 'Treble', 'Volume'].flatMap((n, i) => [el('span', {}, n), el('progress', { max: 1.2, value: 0, 'data-meter': k + i, 'aria-label': n })]));
     return [el('h2', {}, 'Main visuals'), source(S.audio.main), percent('Sensitivity', S.audio.main, 'gain', 0, 5), meter('m'),
       el('h2', {}, 'Second layer'), el('p', {}, 'An extra visual on top with its own input, such as a microphone.'), check('Show the second layer', S.audio.layer, 'on'), source(S.audio.layer), percent('Sensitivity', S.audio.layer, 'gain', 0, 5), meter('l'),
+      check('Only when it is loud', S.layer, 'when_loud', 'Hides the layer until its own input gets loud, such as a drop or a shout.', draw),
+      S.layer.when_loud && [field('Loudness now', el('progress', { id: 'loud', max: 1, value: 0 }), null, el('output', { id: 'loud-state' })), percent('Appears above', S.layer, 'threshold', 0, 1, 'Set it just under where the bar above goes in the loud parts.'), range('Stays for', S.layer, 'hold', 0, 10, 0.1, null, v => (+v).toFixed(1) + ' s')],
       pick('Visual', S.layer, 'scene', names('layer'), null, draw), percent('Opacity', S.layer, 'opacity'), check('Add light', S.layer, 'additive', 'Brightens the scene instead of covering it.'), sceneParams(S.layer.scene), broken(ofKind('layer')), button('Look for new devices', () => send('refresh'), { className: 'quiet' })];
   },
   Performance() {
@@ -263,6 +283,7 @@ function receive(m) {
     $('left').textContent = m.left < 0 ? 'staying here' : `next in ${Math.ceil(m.left)} s`;
     $('stats').textContent = `${Math.round(m.fps)} fps   GPU ${m.gpu_ms.toFixed(1)} ms   ${m.width} x ${m.height}` + (m.bpm ? `   ${Math.round(m.bpm)} bpm` : '') + (m.main_state === 3 ? '   Waiting for the audio device' : '');
     $('event').textContent = m.event ? `Now: ${m.event}` : m.upcoming ? `${m.upcoming} in ${span(m.upcoming_in)}` : '';
+    if ($('loud')) { $('loud').value = m.loud; $('loud-state').textContent = m.layer_shown > .5 ? 'Showing' : 'Hidden'; }
     for (const p of document.querySelectorAll('[data-meter]')) p.value = (p.dataset.meter[0] === 'm' ? m.main : m.layer)[+p.dataset.meter[1]];
     if (moved && tab === 'Scenes' && !drag && document.activeElement.id !== 'draft-name') draw();
   }

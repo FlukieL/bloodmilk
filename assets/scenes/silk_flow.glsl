@@ -16,3 +16,7 @@ vec4 comp(vec2 uv) {
     }
     return vec4(c, 1.0);
 }
+vec2 path(float t) { // the middle thread
+    float x = (t * 2.0 - 1.0) * ASPECT * 1.08;
+    return vec2(x, 0.32 * sin(x * (1.0 + 1.5 * param(0)) + TIME * 0.5 + 1.2) + 0.2 * sin(x * 2.3 - TIME * 0.37 + 2.25) * (0.6 + BASS));
+}

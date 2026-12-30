@@ -17,6 +17,8 @@ pub struct Analyzer {
     pub beats: u64
     pub bpm: f32
     pub level: f32
+    /// Real loudness, not scaled to the music: 0 = -60 dB, 1 = 0 dB.
+    pub loud: f32
     priv mean: [f32; 4]
     priv peak: f32
     priv wave_peak: f32
@@ -44,7 +46,7 @@ pub fn Analyzer.new() -> Analyzer {
     }
     Analyzer {
         spectrum: Vec.filled(BINS, 0.0), wave: Vec.filled(BINS, 0.0),
-        fast: [0.0; 4], slow: [0.0; 4], beat: 0.0, beats: 0, bpm: 0.0, level: 0.0,
+        fast: [0.0; 4], slow: [0.0; 4], beat: 0.0, beats: 0, bpm: 0.0, level: 0.0, loud: 0.0,
         mean: [0.0; 4], peak: 0.02, wave_peak: 0.05, flux_mean: 0.0, last_bass: 0.0, since: 10.0, gaps: [],
         re: Vec.filled(FFT, 0.0), im: Vec.filled(FFT, 0.0), window, cos, sin,
     }
@@ -98,6 +100,15 @@ fn fft(mut re: [f32], mut im: [f32], cos: [f32], sin: [f32]) {
     }
 }
 
+/// A level from 0 to 1 as heard: 0 = -60 dB, 1 = 0 dB.
+pub fn loudness(level: f32) -> f32 {
+    std.f32.clamp(1.0 + std.f32.log10(std.f32.max(level, 0.000001)) / 3.0, 0.0, 1.0)
+}
+
+test "loudness is in decibels" {
+    assert loudness(0.0) == 0.0 && loudness(1.0) == 1.0 && loudness(0.1) > 0.66 && loudness(0.1) < 0.67
+}
+
 /// Frequency at position `x` (0..1) of the logarithmic spectrum.
 pub fn bin_hz(x: f32) -> f32 { 35.0 * std.f32.pow(16000.0 / 35.0, x) }
 
@@ -124,6 +135,8 @@ pub fn Analyzer.update(mut a: Analyzer, samples: [f32], gain: f32, dt: f32) {
     }
     a.level = std.f32.sqrt(sum / FFT.to_f32())
     let quiet = a.level < 0.0004
+    let loud = loudness(a.level)
+    a.loud = ease(a.loud, loud, if loud > a.loud { 25.0 } else { 6.0 }, dt)
 
     a.update_wave(samples, first, gain, quiet, dt)
     fft(mut a.re, mut a.im, a.cos, a.sin)

@@ -18,3 +18,4 @@ vec4 comp(vec2 uv) {
     vec3 c = prev(uv).rgb;
     return vec4(c * (0.75 + 0.5 * fbm(centre(uv) * 4.0 + TIME * 0.1)), 1.0);
 }
+vec2 path(float t) { return ring(t, 0.20 + 0.24 * param(0) + 0.04 * BASS); }

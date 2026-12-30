@@ -32,3 +32,4 @@ vec4 comp(vec2 uv) {
     }
     return vec4(c, 1.0);
 }
+vec2 path(float t) { return vec2(0.0, 0.42) + ring(t, 0.27 + 0.04 * BASS); }

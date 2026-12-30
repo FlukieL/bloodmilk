@@ -26,3 +26,4 @@ vec4 comp(vec2 uv) {
     c += pal(0.1 + a / TAU) * line(r - R - 0.05 - 0.22 * spectrum(abs(fract(a / TAU + 0.25) * 2.0 - 1.0) * 0.8), 0.006) * (0.6 + BEAT);
     return vec4(c, 1.0);
 }
+vec2 path(float t) { return rot(0.25) * (ring(t, 0.92 + 0.02 * BEAT) / vec2(1.0, 1.0 + param(0) * 1.3)); }

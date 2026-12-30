@@ -38,6 +38,8 @@ settings.json <-> config.blood <-> app.blood -> gfx.blood -> gpu_vulkan.cpp -> w
 2. `App.advance` analyses the sound, runs events and moves the playlist on.
 3. `App.draw` runs each scene (`warp`, then `comp`), mixes two of them during a transition, adds the layer and the event effect, applies the look (`grade.frag`), then draws browser overlays and text.
 
+A scene with a `path` function also fills a 128-point texture with the curve for text. `text.frag` finds the nearest point on it for each pixel and bends the text there. During a transition it blends the two scenes' curves.
+
 Every draw is one triangle covering the target, with one uniform block and up to eight textures.
 
 ## Threads

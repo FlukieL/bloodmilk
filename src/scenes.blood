@@ -21,6 +21,8 @@ pub struct Scene {
     pub error: str
     pub warp: i32
     pub comp: i32
+    /// Where text goes when it follows the scene. 0 = the scene does not say.
+    pub path_pipe: i32
     pub stamp: i64
 }
 
@@ -44,7 +46,7 @@ fn after(line: str, key: str) -> Option<str> {
 pub fn parse(id: str, path: str, user: bool, source: str) -> Scene {
     let s = Scene {
         id: id.clone(), name: id.clone(), author: "", kind: .Scene, feedback: source.contains("vec4 warp("),
-        params: [], path: path.clone(), user, error: "", warp: 0, comp: 0, stamp: 0,
+        params: [], path: path.clone(), user, error: "", warp: 0, comp: 0, path_pipe: 0, stamp: 0,
     }
     if source.contains("vec3 transition(") { s.kind = .Transition }
     for raw in source.lines() {
@@ -129,8 +131,13 @@ fn entry_head(entry: str) -> str {
     "vec3 from(vec2 uv) { return texture(u_tex[0], uv).rgb; }\nvec3 to(vec2 uv) { return texture(u_tex[2], uv).rgb; }"
 }
 
+/// Runs path() for each texel of a small texture. The rest after rounding goes in
+/// zw, because 16-bit floats alone would make letters jump by whole pixels.
+const PATH_MAIN: str = "void main() { vec2 p = clamp(path(floor(gl_FragCoord.x) / 127.0), -8.0, 8.0), q = floor(p * 64.0) / 64.0; o_color = vec4(q, (p - q) * 64.0); }"
+
 /// The engine guarantees the ends, so a transition cannot leave a jump.
 fn entry_main(entry: str) -> str {
+    if entry == "path" { return PATH_MAIN.clone() }
     if entry != "transition" { return "void main() { o_color = $entry(v_uv); }" }
     "void main() { float t = PROGRESS; o_color = vec4(max(t <= 0.0 ? from(v_uv) : t >= 1.0 ? to(v_uv) : transition(v_uv, t), 0.0), 1.0); }"
 }
@@ -161,16 +168,22 @@ priv fn Library.load(mut lib: Library, id: str, path: str, user: bool) needs { s
     if s.error.is_empty() && s.feedback {
         s.warp = lib.scene_pipe(source, "warp") catch { Bad { message } => { s.error = message.clone(); 0 } }
     }
+    if s.error.is_empty() && entry == "comp" && source.contains("vec2 path(") {
+        s.path_pipe = lib.scene_pipe(source, "path") catch { Bad { message } => { s.error = message.clone(); 0 } }
+    }
     lib.version += 1
     for i in 0..lib.scenes.len() {
         if lib.scenes[i].id == id {
             if s.error.is_empty() {
                 bloodmilk.native.Gpu.pipe_free(lib.scenes[i].comp)
                 bloodmilk.native.Gpu.pipe_free(lib.scenes[i].warp)
+                bloodmilk.native.Gpu.pipe_free(lib.scenes[i].path_pipe)
             } else {
                 bloodmilk.native.Gpu.pipe_free(s.comp)
+                bloodmilk.native.Gpu.pipe_free(s.warp)
                 s.comp = lib.scenes[i].comp
                 s.warp = lib.scenes[i].warp
+                s.path_pipe = lib.scenes[i].path_pipe
                 s.feedback = lib.scenes[i].feedback
             }
             lib.scenes[i] = move s
