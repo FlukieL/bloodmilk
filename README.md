@@ -10,7 +10,7 @@ A music visualizer for Windows in the spirit of Milkdrop. It listens to whatever
 
 This is an alpha version. Expect rough edges.
 
-- 28 scenes, 3 overlay layers, 4 event effects and 10 transitions. Each is [one text file](docs/SCENES.md) you can edit live and share.
+- 36 scenes, 3 overlay layers, 4 event effects and 10 transitions. Each is [one text file](docs/SCENES.md) you can edit live and share.
 - Reacts to any output or input device, with beat detection. A second layer can react to its own input, such as a microphone.
 - 10 colour schemes that apply to every scene, plus your own and random ones.
 - Text and logos, and web pages as overlays, with transparent pages or a colour, dark or light key.
