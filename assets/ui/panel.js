@@ -307,11 +307,48 @@ function moveHere() {
 // ---- Click the logo ----
 let pours = 0, poured = 0, streams = [], flood = 0, pouring = false;
 const MOO = ['Moo.', 'Type O-moo negative.', 'Best served loud.', 'Do not refrigerate.', 'Shaken, stirred and slightly curdled.'];
+// The words grow out of the drop in the logo, wobble, and are pulled back in.
+function moo(words) {
+  const n = $('moo'), drop = document.querySelector('#brand svg').getBoundingClientRect();
+  n.textContent = words; n.style.left = drop.left + drop.width / 2 - 22 + 'px'; n.style.top = drop.bottom + 12 + 'px';
+  n.getAnimations().forEach(a => a.cancel());
+  const on = { visibility: 'visible' };
+  n.animate(calm.matches ? [{ ...on, opacity: 0 }, { ...on, opacity: 1, offset: .08 }, { ...on, opacity: 1, offset: .9 }, { ...on, opacity: 0 }] :
+    [{ ...on, transform: 'translateY(-22px) scale(0)' }, { ...on, transform: 'scale(1.16, .9)', offset: .07 }, { ...on, transform: 'scale(.94, 1.07)', offset: .11 }, { ...on, transform: 'scale(1.03, .98)', offset: .15 }, { ...on, transform: 'none', offset: .19 }, { ...on, transform: 'none', offset: .92 }, { ...on, transform: 'translateY(-22px) scale(0)' }], { duration: 3400, easing: 'ease-in-out' });
+}
+// Blood and milk folded into each other. Drawn by the graphics card, small, then stretched.
+let marble = null;
+function swirl(w, h, t) {
+  if (!marble) {
+    const c = document.createElement('canvas'), g = c.getContext('webgl', { preserveDrawingBuffer: true }); marble = { c, g };
+    if (g) {
+      const p = g.createProgram(), add = (kind, code) => { const s = g.createShader(kind); g.shaderSource(s, code); g.compileShader(s); g.attachShader(p, s); };
+      add(g.VERTEX_SHADER, 'attribute vec2 a; void main() { gl_Position = vec4(a, 0., 1.); }');
+      add(g.FRAGMENT_SHADER, `precision highp float; uniform vec2 size; uniform float t;
+        void main() {
+          vec2 p = gl_FragCoord.xy / size.y * 4.2;
+          for (int i = 1; i < 6; i++) { float k = float(i); p += vec2(.62 / k * sin(k * p.y * 1.25 + t * .55 + k * 1.7), .55 / k * cos(k * p.x * 1.15 - t * .45 + k * 2.3)); }
+          float v = sin(p.x * 2.1 + p.y * 1.3) * .5 + .5, fine = sin(p.x * 6.3 - p.y * 4.1) * .5 + .5;
+          float milk = smoothstep(.44, .56, v + (fine - .5) * .16);
+          vec3 blood = mix(vec3(.45, .01, .11), vec3(.88, .13, .22), fine), cream = mix(vec3(1., .80, .74), vec3(1., .957, .90), smoothstep(.5, .85, v));
+          vec3 c = mix(blood, cream, milk);
+          c += .13 * smoothstep(.86, 1., fine) * (1. - milk);
+          gl_FragColor = vec4(c, 1.);
+        }`);
+      g.linkProgram(p); g.useProgram(p); marble.p = p;
+      g.bindBuffer(g.ARRAY_BUFFER, g.createBuffer()); g.bufferData(g.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), g.STATIC_DRAW); g.enableVertexAttribArray(0); g.bindAttribLocation(p, 0, 'a'); g.vertexAttribPointer(g.getAttribLocation(p, 'a'), 2, g.FLOAT, false, 0, 0);
+    }
+  }
+  const { c, g, p } = marble; if (!g || g.isContextLost() || !g.getProgramParameter(p, g.LINK_STATUS)) return null;
+  const k = Math.min(1, 1100 / w); if (c.width !== Math.round(w * k) || c.height !== Math.round(h * k)) { c.width = Math.round(w * k); c.height = Math.round(h * k); }
+  g.viewport(0, 0, c.width, c.height); g.uniform2f(g.getUniformLocation(p, 'size'), c.width, c.height); g.uniform1f(g.getUniformLocation(p, 't'), t); g.drawArrays(g.TRIANGLES, 0, 3);
+  return c;
+}
 function pour() {
   if (performance.now() - poured > 20000) pours = 0; // left alone, it starts small again
   poured = performance.now();
   const level = pours++ % MOO.length; // a tiny drip first, everything by the fifth click
-  toast(MOO[level]);
+  moo(MOO[level]);
   if (calm.matches) return;
   document.querySelector('#brand svg').animate([0, 1, -.2, .55, 0].map(s => ({ transform: `scale(${1 + s * (.08 + level * .06)})` })), { duration: 620, easing: 'ease-in-out' });
   const now = performance.now(), brand = $('brand').getBoundingClientRect();
@@ -335,14 +372,16 @@ function drip(now) {
     g.moveTo(s.x - r * 1.9, top); g.quadraticCurveTo(s.x - neck, top + r, s.x - neck, top + r * 2.4 * Math.min(1, t * 5)); g.lineTo(s.x - neck, y - r); g.quadraticCurveTo(s.x - r, y - r * .5, s.x - r, y);
     g.arc(s.x, y, r, Math.PI, 0, true); g.quadraticCurveTo(s.x + r, y - r * .5, s.x + neck, y - r); g.lineTo(s.x + neck, top + r * 2.4 * Math.min(1, t * 5)); g.quadraticCurveTo(s.x + neck, top + r, s.x + r * 1.9, top); g.fill();
   }
-  g.globalAlpha = .94;
+  g.globalAlpha = 1;
   const f = flood ? (now - flood - 500) / 3600 : 1; // the fifth click fills the window, then drains it
   if (flood && f > 0 && f < 1) {
     const full = Math.sin(Math.PI * f) ** .7 * (h - top + 60);
-    for (const [paint, lift, speed, size] of [['#a80828', 34, .0021, 15], ['#ff5c58', 14, -.0027, 12], ['#fff4e6', -16, .0024, 17]]) {
+    const mixed = swirl(w, h, (now - flood) / 1000);
+    for (const [paint, lift, speed, size] of [['#a80828', 34, .0021, 15], ['#fff4e6', 14, -.0027, 12], ['#c4122f', -16, .0024, 17]]) {
       g.fillStyle = paint; g.beginPath(); g.moveTo(0, h);
       for (let x = 0; x <= w + 12; x += 12) g.lineTo(x, h + 30 - full - lift + Math.sin(x * .011 + now * speed) * size + Math.sin(x * .023 - now * speed * 1.7) * size * .4);
       g.lineTo(w, h); g.fill();
+      if (mixed && lift < 0) { g.save(); g.clip(); g.drawImage(mixed, 0, 0, w, h); g.restore(); }
     }
   }
   g.restore();
