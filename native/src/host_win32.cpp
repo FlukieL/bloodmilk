@@ -9,6 +9,7 @@
 #include <wrl.h>
 #include <DispatcherQueue.h>
 #include <atomic>
+#include <algorithm>
 #include <deque>
 #include <mutex>
 #include <thread>
@@ -20,7 +21,8 @@ using Microsoft::WRL::Callback;
 using Microsoft::WRL::ComPtr;
 
 namespace {
-constexpr UINT WM_BM_FULL = WM_APP + 1, WM_BM_TOP = WM_APP + 2, WM_BM_PANEL = WM_APP + 3, WM_BM_SEND = WM_APP + 4, WM_BM_STOP = WM_APP + 5;
+constexpr UINT WM_BM_FULL = WM_APP + 1, WM_BM_TOP = WM_APP + 2, WM_BM_PANEL = WM_APP + 3, WM_BM_SEND = WM_APP + 4, WM_BM_STOP = WM_APP + 5,
+    WM_BM_PLACE = WM_APP + 6, WM_BM_WINDOW = WM_APP + 7;
 
 std::mutex g_lock;
 std::deque<std::string> g_events, g_sends;
@@ -32,6 +34,9 @@ std::atomic<int> g_hz{60};
 std::atomic<bool> g_picture{false}; // the first frame is on screen
 HWND g_win, g_panel, g_hidden;
 bool g_full, g_top, g_panel_wanted;
+// The controls draw their own title bar, unless the browser is too old to drag by it.
+bool g_own_bar = true, g_placing, g_open_max;
+RECT g_place_want; bool g_place_max;
 WINDOWPLACEMENT g_place{sizeof(WINDOWPLACEMENT)};
 ComPtr<ICoreWebView2Controller> g_ctl;
 ComPtr<ICoreWebView2> g_web;
@@ -89,7 +94,7 @@ const char *key_name(WPARAM vk, char *buf) {
     return nullptr;
 }
 
-constexpr COLORREF DARK = RGB(0x14, 0x0b, 0x0e); // --bg in style.css
+constexpr COLORREF DARK = RGB(0x14, 0x0b, 0x0e), BAR = RGB(0x20, 0x13, 0x1a); // --bg and --panel in style.css
 
 // What the picture window shows until the first frame. Without it Windows shows white.
 void paint_loading(HWND h, HDC dc) {
@@ -155,9 +160,13 @@ LRESULT CALLBACK main_proc(HWND h, UINT m, WPARAM w, LPARAM l) {
     return DefWindowProcW(h, m, w, l);
 }
 
+// Height of the strip above the page that resizes the window by its top edge.
+int grip() { return g_own_bar && !IsZoomed(g_panel) ? MulDiv(5, GetDpiForWindow(g_panel), 96) : 0; }
+
 void fit_panel() {
     if (!g_ctl) return;
     RECT r; GetClientRect(g_panel, &r);
+    r.top += grip();
     g_ctl->put_Bounds(r);
 }
 
@@ -176,6 +185,11 @@ void open_panel_view() {
             s->put_IsZoomControlEnabled(FALSE);
             ComPtr<ICoreWebView2Settings3> s3; // F-keys belong to our hotkeys here
             if (SUCCEEDED(s.As(&s3))) s3->put_AreBrowserAcceleratorKeysEnabled(FALSE);
+            ComPtr<ICoreWebView2Settings9> s9; // the page's title bar moves the window
+            if (FAILED(s.As(&s9)) || FAILED(s9->put_IsNonClientRegionSupportEnabled(TRUE))) {
+                g_own_bar = false;
+                SetWindowPos(g_panel, nullptr, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
+            }
             ComPtr<ICoreWebView2_3> w3;
             if (SUCCEEDED(g_web.As(&w3))) w3->SetVirtualHostNameToFolderMapping(L"panel.bloodmilk.example", g_ui.c_str(), COREWEBVIEW2_HOST_RESOURCE_ACCESS_KIND_DENY_CORS);
             // The panel can change settings and files, so it may only ever show our own page.
@@ -202,9 +216,56 @@ void open_panel_view() {
     });
 }
 
+void report_place() {
+    if (!IsWindowVisible(g_panel) || IsIconic(g_panel)) return;
+    WINDOWPLACEMENT p{sizeof p};
+    GetWindowPlacement(g_panel, &p);
+    RECT r = p.rcNormalPosition;
+    if (!IsZoomed(g_panel)) GetWindowRect(g_panel, &r);
+    bm::post_event('W', std::to_string(r.left) + " " + std::to_string(r.top) + " " + std::to_string(r.right - r.left) + " " + std::to_string(r.bottom - r.top) + (IsZoomed(g_panel) ? " 1" : " 0"));
+}
+// Puts the controls where they were, or on the nearest screen if that one is gone.
+void place_panel(RECT want, bool max) {
+    const bool known = want.right > want.left;
+    MONITORINFO mi{sizeof mi};
+    GetMonitorInfoW(known ? MonitorFromRect(&want, MONITOR_DEFAULTTONEAREST) : MonitorFromWindow(g_win, MONITOR_DEFAULTTOPRIMARY), &mi);
+    const RECT k = mi.rcWork;
+    const int kw = k.right - k.left, kh = k.bottom - k.top; // the first time: 70% of the screen
+    const int w = std::min<int>(known ? want.right - want.left : std::max(kw * 7 / 10, 560), kw);
+    const int h = std::min<int>(known ? want.bottom - want.top : std::max(kh * 7 / 10, 420), kh);
+    int x = k.left + (k.right - k.left - w) / 2, y = k.top + (k.bottom - k.top - h) / 2;
+    if (known) { x = std::clamp<int>(want.left, k.left - w + 160, k.right - 160); y = std::clamp<int>(want.top, k.top, k.bottom - 80); }
+    g_placing = true;
+    SetWindowPos(g_panel, nullptr, x, y, w, h, SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
+    g_placing = false;
+    g_open_max = max;
+}
 LRESULT CALLBACK panel_proc(HWND h, UINT m, WPARAM w, LPARAM l) {
-    if (m == WM_CLOSE) { g_panel_wanted = false; ShowWindow(h, SW_HIDE); if (g_ctl) g_ctl->put_IsVisible(FALSE); bm::post_event('P', "{\"cmd\":\"panel_closed\"}"); return 0; }
+    if (m == WM_CLOSE) { report_place(); g_panel_wanted = false; ShowWindow(h, SW_HIDE); if (g_ctl) g_ctl->put_IsVisible(FALSE); bm::post_event('P', "{\"cmd\":\"panel_closed\"}"); return 0; }
     if (m == WM_SIZE) fit_panel();
+    if (m == WM_MOVE && g_ctl) g_ctl->NotifyParentWindowPositionChanged();
+    if (m == WM_WINDOWPOSCHANGED && !g_placing) SetTimer(h, 1, 400, nullptr); // once it rests
+    if (m == WM_TIMER) { KillTimer(h, 1); report_place(); return 0; }
+    if (m == WM_DPICHANGED) {
+        const RECT *r = (const RECT *)l;
+        if (!g_placing) SetWindowPos(h, nullptr, r->left, r->top, r->right - r->left, r->bottom - r->top, SWP_NOZORDER | SWP_NOACTIVATE);
+        return 0;
+    }
+    if (m == WM_NCCALCSIZE && w && g_own_bar) { // keep Windows' borders, drop its title bar
+        RECT &r = ((NCCALCSIZE_PARAMS *)l)->rgrc[0];
+        const LONG top = r.top;
+        const LRESULT res = DefWindowProcW(h, m, w, l);
+        const UINT dpi = GetDpiForWindow(h);
+        r.top = top + (IsZoomed(h) ? GetSystemMetricsForDpi(SM_CYSIZEFRAME, dpi) + GetSystemMetricsForDpi(SM_CXPADDEDBORDER, dpi) : 0);
+        return res;
+    }
+    if (m == WM_NCHITTEST && g_own_bar) {
+        const LRESULT hit = DefWindowProcW(h, m, w, l);
+        RECT r; GetWindowRect(h, &r);
+        const int x = (short)LOWORD(l), y = (short)HIWORD(l), corner = grip() * 4;
+        if (hit != HTCLIENT || y >= r.top + grip()) return hit;
+        return x < r.left + corner ? HTTOPLEFT : x >= r.right - corner ? HTTOPRIGHT : HTTOP;
+    }
     if (m == WM_GETMINMAXINFO) { ((MINMAXINFO *)l)->ptMinTrackSize = {560, 420}; return 0; }
     return DefWindowProcW(h, m, w, l);
 }
@@ -216,10 +277,13 @@ LRESULT CALLBACK hidden_proc(HWND h, UINT m, WPARAM w, LPARAM l) {
         case WM_BM_PANEL:
             g_panel_wanted = w == 2 ? !g_panel_wanted : w != 0;
             if (g_panel_wanted && !g_ctl) open_panel_view();
-            ShowWindow(g_panel, g_panel_wanted ? SW_SHOW : SW_HIDE);
+            ShowWindow(g_panel, !g_panel_wanted ? SW_HIDE : g_open_max ? SW_SHOWMAXIMIZED : IsIconic(g_panel) ? SW_RESTORE : SW_SHOW);
+            if (g_panel_wanted) g_open_max = false;
             if (g_panel_wanted) SetForegroundWindow(g_panel);
             if (g_ctl) g_ctl->put_IsVisible(g_panel_wanted);
             return 0;
+        case WM_BM_PLACE: place_panel(g_place_want, g_place_max); return 0;
+        case WM_BM_WINDOW: SendMessageW(g_panel, WM_SYSCOMMAND, w == 0 ? SC_CLOSE : w == 1 ? SC_MINIMIZE : IsZoomed(g_panel) ? SC_RESTORE : SC_MAXIMIZE, 0); return 0;
         case WM_BM_SEND: {
             std::deque<std::string> out;
             { std::lock_guard<std::mutex> g(g_lock); out.swap(g_sends); }
@@ -240,20 +304,20 @@ void host_main(int w, int h, HANDLE ready) {
     DispatcherQueueOptions qo{sizeof qo, DQTYPE_THREAD_CURRENT, DQTAT_COM_STA};
     CreateDispatcherQueueController(qo, &queue);
     HINSTANCE inst = GetModuleHandleW(nullptr);
-    auto reg = [&](const wchar_t *name, WNDPROC p, UINT style) {
+    auto reg = [&](const wchar_t *name, WNDPROC p, UINT style, COLORREF back = DARK) {
         WNDCLASSEXW c{sizeof c};
         c.style = style; c.lpfnWndProc = p; c.hInstance = inst; c.lpszClassName = name;
-        c.hCursor = LoadCursorW(nullptr, IDC_ARROW); c.hbrBackground = CreateSolidBrush(DARK);
+        c.hCursor = LoadCursorW(nullptr, IDC_ARROW); c.hbrBackground = CreateSolidBrush(back);
         c.hIcon = c.hIconSm = LoadIconW(inst, MAKEINTRESOURCEW(1));
         RegisterClassExW(&c);
     };
-    reg(L"BloodmilkOutput", main_proc, CS_DBLCLKS | CS_HREDRAW | CS_VREDRAW); reg(L"BloodmilkPanel", panel_proc, 0); reg(L"BloodmilkHost", hidden_proc, 0);
+    reg(L"BloodmilkOutput", main_proc, CS_DBLCLKS | CS_HREDRAW | CS_VREDRAW); reg(L"BloodmilkPanel", panel_proc, 0, BAR); reg(L"BloodmilkHost", hidden_proc, 0);
     g_hidden = CreateWindowExW(0, L"BloodmilkHost", L"", 0, 0, 0, 0, 0, HWND_MESSAGE, nullptr, inst, nullptr);
     RECT r{0, 0, w, h};
     AdjustWindowRect(&r, WS_OVERLAPPEDWINDOW, FALSE);
     g_win = CreateWindowExW(0, L"BloodmilkOutput", g_title.c_str(), WS_OVERLAPPEDWINDOW, CW_USEDEFAULT, CW_USEDEFAULT, r.right - r.left, r.bottom - r.top, nullptr, nullptr, inst, nullptr);
-    const UINT dpi = GetDpiForWindow(g_win);
-    g_panel = CreateWindowExW(0, L"BloodmilkPanel", (g_title + L" controls").c_str(), WS_OVERLAPPEDWINDOW, CW_USEDEFAULT, CW_USEDEFAULT, MulDiv(980, dpi, 96), MulDiv(760, dpi, 96), nullptr, nullptr, inst, nullptr);
+    g_panel = CreateWindowExW(0, L"BloodmilkPanel", (g_title + L" controls").c_str(), WS_OVERLAPPEDWINDOW, 0, 0, 800, 600, nullptr, nullptr, inst, nullptr);
+    place_panel({}, false);
     BOOL dark = TRUE;
     DwmSetWindowAttribute(g_win, 20 /* DWMWA_USE_IMMERSIVE_DARK_MODE */, &dark, sizeof dark);
     DwmSetWindowAttribute(g_panel, 20, &dark, sizeof dark);
@@ -329,6 +393,11 @@ void bm_host_topmost(int32_t on) { PostMessageW(g_hidden, WM_BM_TOP, on, 0); }
 int32_t bm_host_monitors(void) { return GetSystemMetrics(SM_CMONITORS); }
 int32_t bm_host_refresh(void) { return g_hz; }
 void bm_panel_show(int32_t on) { PostMessageW(g_hidden, WM_BM_PANEL, on, 0); }
+void bm_panel_place(int32_t x, int32_t y, int32_t w, int32_t h, int32_t maximized) {
+    g_place_want = {x, y, x + w, y + h}; g_place_max = maximized != 0;
+    SendMessageW(g_hidden, WM_BM_PLACE, 0, 0);
+}
+void bm_panel_window(int32_t action) { PostMessageW(g_hidden, WM_BM_WINDOW, action, 0); }
 void bm_panel_send(const uint8_t *json, size_t len) {
     { std::lock_guard<std::mutex> g(g_lock); if (g_sends.size() > 256) g_sends.pop_front(); g_sends.push_back(bm::str(json, len)); }
     PostMessageW(g_hidden, WM_BM_SEND, 0, 0);

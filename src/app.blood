@@ -16,6 +16,8 @@ pub struct Args {
     pub keys: str = ""
     /// Install this portable zip and restart. For testing updates.
     pub update: str = ""
+    /// Install this portable zip on closing. For testing updates.
+    pub stage: str = ""
     pub demo: bool = false
     pub tour: str = ""
 }
@@ -60,6 +62,14 @@ pub struct App {
     pub dirty: f32 = 0.0
     pub portable: bool
     pub offer: Option<bloodmilk.update.Offer> = .None
+    /// What the About page says about updates. States are in panel.js.
+    pub update_state: str = ""
+    /// A download is running, and whether to install it as soon as it is here.
+    pub fetching: bool = false
+    pub install_now: bool = false
+    /// Checked and waiting for Bloodmilk to close.
+    pub staged: Option<Staged> = .None
+    pub updatable: bool = false
     pub hide_text: bool = false
     pub hide_browsers: bool = false
     /// Play the built-in test track instead of listening.
@@ -94,8 +104,12 @@ fn note(text: str) needs { bloodmilk.native.Host } {
     bloodmilk.native.Host.send(std.json.encode(bloodmilk.panel.Note { text: text.clone() }))
 }
 
-fn update_note(state: str, offer: Option<bloodmilk.update.Offer>) needs { bloodmilk.native.Host } {
-    bloodmilk.native.Host.send(std.json.encode(bloodmilk.panel.UpdateNote { state: state.clone(), offer: offer.clone() }))
+/// An update that waits for Bloodmilk to close.
+pub struct Staged { pub file: str, pub sha256: str }
+
+priv fn App.update_note(mut a: App, state: str) needs { bloodmilk.native.Host } {
+    a.update_state = state.clone()
+    bloodmilk.native.Host.send(std.json.encode(bloodmilk.panel.UpdateNote { state: state.clone(), offer: a.offer.clone() }))
 }
 
 fn flag(b: bool) -> i32 { if b { 1 } else { 0 } }
@@ -124,6 +138,8 @@ fn page(b: bloodmilk.config.Browser) -> str { "${b.on}|${b.url}|${b.width}|${b.h
 
 /// Adopts new settings and restarts only what they touch.
 pub fn App.apply(mut a: App, move next: bloodmilk.config.Settings, first: bool) needs { bloodmilk.native.Audio, bloodmilk.native.Gpu, bloodmilk.native.Host } {
+    // The panel's copy of these may be older than ours.
+    if !first { next.controls = a.set.controls.clone() }
     next.tidy()
     if first || next.audio.main != a.set.audio.main { listen(0, next.audio.main) }
     if first || next.audio.layer != a.set.audio.layer { listen(1, next.audio.layer) }
@@ -292,7 +308,7 @@ pub fn App.send_full(mut a: App) needs { bloodmilk.native.Audio, bloodmilk.nativ
     bloodmilk.native.Host.send(std.json.encode(bloodmilk.panel.Full {
         version: bloodmilk.version.CURRENT.clone(), portable: a.portable, gpu, adapters, reflex: a.reflex, monitors: bloodmilk.native.Host.monitors(), refresh: bloodmilk.native.Host.refresh(),
         driver_limit: a.driver_limit, actions: bloodmilk.keys.actions(), home: bloodmilk.version.HOME.clone(),
-        settings: a.set.clone(), scenes, devices, fonts: a.fonts.clone(), themes: bloodmilk.theme.builtin(),
+        updatable: a.updatable, settings: a.set.clone(), scenes, devices, fonts: a.fonts.clone(), themes: bloodmilk.theme.builtin(),
     }))
 }
 
@@ -764,13 +780,19 @@ pub fn App.command(mut a: App, json: str) needs { std.sys.Fs, bloodmilk.native.A
             let n = bloodmilk.native.Gpu.fonts(mut names)
             a.fonts = std.text.trim_end(bloodmilk.native.text_of(names, n)).lines()
             a.send_full()
+            let state = a.update_state.clone()
+            a.update_note(state)
         }
         "key" => { a.key(c.id, false) }
         "website" => { let _ = bloodmilk.native.Host.open_web(bloodmilk.version.HOME) }
         "settings" => {
             if c.settings is .Some(s) {
+                let was = a.set.updates.auto
                 a.apply(s.clone(), false)
                 a.touch()
+                if a.set.updates.auto && !was {
+                    if a.offer.is_some() { a.stage_update() } else { a.check_update() }
+                }
             }
         }
         "next" => { a.step(1) }
@@ -789,7 +811,8 @@ pub fn App.command(mut a: App, json: str) needs { std.sys.Fs, bloodmilk.native.A
             a.send_full()
         }
         "check_update" => { a.check_update() }
-        "install_update" => { a.fetch_update() }
+        "install_update" => { a.install_update() }
+        "window" => { bloodmilk.native.Host.panel_window(match c.id { "close" => 0, "minimize" => 1, _ => 2 }) }
         "panel_closed" => { a.panel = false }
         _ => {}
     }
@@ -817,11 +840,28 @@ pub fn App.check_update(a: App) needs { bloodmilk.native.Host } {
     let _ = bloodmilk.native.Host.fetch(1, "https://api.github.com/repos/$r/releases?per_page=20", "")
 }
 
-pub fn App.fetch_update(mut a: App) needs { std.sys.Fs, bloodmilk.native.Host } {
+priv fn App.fetch_update(mut a: App) needs { std.sys.Fs, bloodmilk.native.Host } {
     let .Some(o) = a.offer.clone() else { return }
+    a.update_note("downloading")
+    if a.fetching { return }
     let _ = try std.sys.Fs.make_dir_all("${a.lib.data}/updates")
-    update_note("downloading", .Some(o.clone()))
-    let _ = bloodmilk.native.Host.fetch(2, o.url, "${a.lib.data}/updates/${o.file}")
+    a.fetching = bloodmilk.native.Host.fetch(2, o.url, "${a.lib.data}/updates/${o.file}") == 0
+    if !a.fetching { a.update_note("failed") }
+}
+
+/// Asked for by hand: install as soon as possible and restart.
+priv fn App.install_update(mut a: App) needs { std.sys.Fs, bloodmilk.native.Host } {
+    a.install_now = true
+    if a.staged.clone() is .Some(s) {
+        a.staged = .None
+        a.run_update(s.file, s.sha256)
+    } else { a.fetch_update() }
+}
+
+/// Automatic updates only download here. A show must never be cut short by a restart,
+/// so installing waits until Bloodmilk closes.
+priv fn App.stage_update(mut a: App) needs { std.sys.Fs, bloodmilk.native.Host } {
+    if a.updatable && a.staged.is_none() && !a.fetching { a.fetch_update() }
 }
 
 pub fn App.network(mut a: App, text: str) needs { std.sys.Fs, bloodmilk.native.Host } {
@@ -833,39 +873,88 @@ pub fn App.network(mut a: App, text: str) needs { std.sys.Fs, bloodmilk.native.H
     let status = text[(first + 1)..second].clone()
     let sha = text[(second + 1)..third].clone()
     if id == '1' {
+        if a.fetching || a.staged.is_some() { return }
         if status != "200" {
-            update_note(if status == "404" { "none" } else { "offline" }, .None)
+            a.offer = .None
+            a.update_note(if status == "404" { "none" } else { "offline" })
             return
         }
         a.offer = bloodmilk.update.choose(text[(third + 1)..].clone(), bloodmilk.version.CURRENT, a.portable)
-        update_note(if a.offer.is_some() { "available" } else { "none" }, a.offer.clone())
+        a.update_note(if a.offer.is_some() { "available" } else { "none" })
+        if a.offer.is_some() && a.set.updates.auto { a.stage_update() }
         return
     }
+    a.fetching = false
     let .Some(o) = a.offer.clone() else { return }
     let file = "${a.lib.data}/updates/${o.file}"
-    if status != "200" || sha != std.text.ascii_lower_str(o.sha256) {
+    let want = std.text.ascii_lower_str(o.sha256)
+    if status != "200" || sha != want {
         let _ = try std.sys.Fs.remove(file)
-        update_note("failed", .Some(o.clone()))
+        a.install_now = false
+        a.update_note("failed")
         return
     }
-    if a.dirty > 0.0 { a.save() }
-    if a.portable { a.install_portable(file) } else {
-        a.quit = bloodmilk.native.Host.launch("\"$file\" /SILENT /NORESTART /RELAUNCH=1") == 0
+    if a.install_now { a.run_update(file, want) } else {
+        a.staged = .Some(Staged { file, sha256: want })
+        a.update_note("staged")
     }
-    if !a.quit { update_note("failed", .Some(o.clone())) }
 }
 
-pub fn App.install_portable(mut a: App, file: str) needs { std.sys.Fs, bloodmilk.native.Host } {
+/// Whether a file still is what was checked. "" is a test's own file.
+fn intact(file: str, sha256: str) -> bool needs { std.sys.Fs } {
+    if sha256.is_empty() { return true }
+    let data = std.sys.Fs.read(file) catch { _ => { return false } }
+    std.enc.hex_32(std.crypto.sha256(data)) == sha256
+}
+
+/// Installs and starts the new version.
+priv fn App.run_update(mut a: App, file: str, sha256: str) needs { std.sys.Fs, bloodmilk.native.Host } {
+    a.install_now = false
+    if a.dirty > 0.0 { a.save() }
+    if intact(file, sha256) {
+        if a.portable { a.install_portable(file) } else {
+            a.quit = bloodmilk.native.Host.launch("\"$file\" /SILENT /NORESTART /RELAUNCH=1") == 0
+        }
+    }
+    if !a.quit { a.update_note("failed") }
+}
+
+/// The last thing Bloodmilk does. Installs a waiting update without starting it.
+pub fn App.update_on_exit(mut a: App) needs { std.sys.Fs, bloodmilk.native.Host } {
+    let .Some(s) = a.staged.clone() else { return }
+    if !(a.set.updates.auto && a.updatable) || !intact(s.file, s.sha256) { return }
+    if a.portable { let _ = a.unpack(s.file) } else {
+        let _ = bloodmilk.native.Host.launch("\"${s.file}\" /VERYSILENT /SUPPRESSMSGBOXES /NORESTART")
+    }
+}
+
+/// The controls were moved or resized: "x y width height maximized".
+priv fn App.moved(mut a: App, text: str) {
+    let v: Vec<i32> = []
+    for p in text.split(" ") { v.push((std.num.parse_i64(p) ?? 0).to_i32()) }
+    if v.len() != 5 { return }
+    let now = bloodmilk.config.Place { x: v[0], y: v[1], width: v[2], height: v[3], maximized: v[4] == 1 }
+    if now == a.set.controls { return }
+    a.set.controls = now
+    a.touch()
+}
+
+/// Replaces a portable copy's files.
+priv fn App.unpack(a: App, file: str) -> bool needs { std.sys.Fs, bloodmilk.native.Host } {
     let to = "${a.lib.data}/updates/unpacked"
     let _ = try std.sys.Fs.remove_tree(to)
     let _ = try std.sys.Fs.make_dir_all(to)
     let out: [u8; 2048] = [0; 2048]
     let n: i32 = 0
-    if bloodmilk.native.Host.run("tar.exe -xf \"$file\" -C \"$to\"", mut out, mut n) != 0 { return }
+    if bloodmilk.native.Host.run("tar.exe -xf \"$file\" -C \"$to\"", mut out, mut n) != 0 { return false }
     let ok = std.sys.Fs.exists("$to/Bloodmilk/Bloodmilk.exe") ?? false
-    if !ok || bloodmilk.native.Host.swap_files("$to/Bloodmilk", a.lib.root) != 0 { return }
+    if !ok || bloodmilk.native.Host.swap_files("$to/Bloodmilk", a.lib.root) != 0 { return false }
     let _ = try std.sys.Fs.remove_tree("${a.lib.data}/updates")
-    a.quit = bloodmilk.native.Host.launch("\"${a.lib.root}/Bloodmilk.exe\"") == 0
+    true
+}
+
+pub fn App.install_portable(mut a: App, file: str) needs { std.sys.Fs, bloodmilk.native.Host } {
+    a.quit = a.unpack(file) && bloodmilk.native.Host.launch("\"${a.lib.root}/Bloodmilk.exe\"") == 0
 }
 
 pub fn App.poll(mut a: App, mut buf: [u8]) needs { std.sys.Fs, bloodmilk.native.Audio, bloodmilk.native.Gpu, bloodmilk.native.Host } {
@@ -882,6 +971,7 @@ pub fn App.poll(mut a: App, mut buf: [u8]) needs { std.sys.Fs, bloodmilk.native.
             "B" => { note(body) }
             "D" => { a.dropped(body) }
             "H" => { a.network(body) }
+            "W" => { a.moved(body) }
             _ => {}
         }
     }

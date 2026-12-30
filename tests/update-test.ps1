@@ -33,6 +33,20 @@ Start-Sleep 2; Get-Mine $p | Stop-Process; Start-Sleep 1
 Start-Process "$p\Bloodmilk.exe" '--check' -Wait
 Test-That 'old files are cleaned up' (-not (Get-ChildItem $p -Recurse -Filter *.bm-old))
 
+# An automatic update waits for the app to close, and does not start it again.
+$q = "$t\later"; New-Item -ItemType Directory -Force $q | Out-Null; & "$env:SystemRoot\System32\tar.exe" -xf $zip -C $q; $q += '\Bloodmilk'
+New-Item -ItemType Directory -Force "$q\data" | Out-Null
+foreach ($on in 'false', 'true') {
+    "{`"updates`":{`"check`":false,`"auto`":$on},`"audio`":{`"main`":{`"on`":false}}}" | Set-Content "$q\data\settings.json"
+    $r = Start-Process "$q\Bloodmilk.exe" '--stage-update', "`"$t\update.zip`"" -PassThru; Start-Sleep 4; $r.Refresh()
+    $early = Test-Path "$q\assets\added.txt"
+    $closed = $false # capture tools that hook windows can swallow one request
+    for ($ask = 1; $ask -le 3 -and -not $closed; $ask++) { $r.Refresh(); $sent = $r.CloseMainWindow(); $closed = $r.WaitForExit(10000); if (-not $closed) { "note  close request $ask was not answered (sent: $sent)" } }
+    Start-Sleep 1
+    if ($on -eq 'true') { Test-That 'an automatic update installs when the app closes' ($closed -and -not $early -and (Test-Path "$q\assets\added.txt")); Test-That 'and does not start the app again' (-not (Get-Mine $q)) }
+    else { Test-That 'nothing installs by itself while that is switched off' ($closed -and -not (Test-Path "$q\assets\added.txt")) }
+}
+
 $key = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\{6B1F0C52-7D0B-4D53-9E0F-3D8C1B7A40E1}_is1'
 if (Test-Path $key) { 'skip  installer update: Bloodmilk is installed on this PC' } else {
     $i = "$t\installed"

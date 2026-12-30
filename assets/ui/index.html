@@ -8,17 +8,30 @@
 </head>
 <body>
 <header>
-  <div class="brand">Bloodmilk <small id="version"></small></div>
+  <button id="brand" type="button" aria-label="Bloodmilk">
+    <svg viewBox="0 0 256 256" aria-hidden="true">
+      <defs><linearGradient id="drop" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ff5c58"/><stop offset="1" stop-color="#a80828"/></linearGradient>
+      <clipPath id="inside"><path d="M128 24C150 74 200 112 200 160 200 204 168 232 128 232 88 232 56 204 56 160 56 112 106 74 128 24Z"/></clipPath></defs>
+      <g clip-path="url(#inside)"><rect width="256" height="256" fill="url(#drop)"/><path id="milk" d="M-104 172C-72 130-52 130-26 168 0 206 24 206 40 172 72 130 92 130 118 168 144 206 168 206 184 172 216 130 236 130 262 168 288 206 312 206 328 172V260H-104Z" fill="#fff4e6"/></g>
+    </svg>
+    <span class="name"><span class="blood">Blood</span><span class="milk">milk</span></span>
+  </button>
   <div class="now"><b id="scene">Starting</b><span id="left"></span></div>
   <div class="transport">
     <button data-cmd="prev" title="Previous scene">Back</button>
     <button data-cmd="next" class="main" title="Next scene">Next</button>
     <button id="auto" aria-pressed="true" title="Change scenes automatically">Auto</button>
   </div>
+  <div class="window">
+    <button data-window="minimize" aria-label="Minimize"><svg viewBox="0 0 10 10"><path d="M0 5.5H10"/></svg></button>
+    <button data-window="maximize" id="maximize" aria-label="Maximize"><svg viewBox="0 0 10 10"><path class="one" d="M.5 .5H9.5V9.5H.5Z"/><path class="two" d="M.5 2.5H7.5V9.5H.5ZM2.5 2.5V.5H9.5V7.5H7.5"/></svg></button>
+    <button data-window="close" aria-label="Close"><svg viewBox="0 0 10 10"><path d="M0 0 10 10M10 0 0 10"/></svg></button>
+  </div>
 </header>
-<nav id="tabs" role="tablist"></nav>
+<nav id="tabs" role="tablist"><span id="here"></span></nav>
 <main id="page"></main>
 <footer><span id="stats"></span><span id="event"></span></footer>
+<canvas id="pour" aria-hidden="true"></canvas>
 <div id="toast" role="status"></div>
 <script src="panel.js"></script>
 </body>

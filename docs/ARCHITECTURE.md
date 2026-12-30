@@ -49,7 +49,7 @@ Every draw is one triangle covering the target, with one uniform block and up to
 ## Threads
 
 Blood runs on the main thread and owns Vulkan. A second thread owns the windows and WebView2, so dragging a window never stalls the picture. Each open sound device has its own thread. Native code reports back only through `bm_host_poll`, as a kind letter and text:
-`K` key, `P` panel message, `D` dropped file, `B` a message for the user, `H` finished download, `Q` quit.
+`K` key, `P` panel message, `D` dropped file, `B` a message for the user, `H` finished download, `Q` quit, `W` the controls were moved.
 
 ## The panel
 
@@ -59,9 +59,11 @@ The panel sends `{cmd, id, index, settings}`. It edits a copy of the settings an
 
 Shaders are compiled by the shipped `tools/glslang.exe` and stored under a hash of their full source, in `cache` in the data folder. `tools/package.ps1` ships the built-in ones precompiled.
 
+The panel draws its own title bar: `panel_proc` removes Windows' one, and `app-region: drag` in `style.css` marks what moves the window. The window's place comes back as `W` events and is saved in `controls`, which `App.apply` never takes from the panel.
+
 ## Updates
 
-`update.blood` reads the repository's releases and picks the newest whose file name ends in `-setup.exe` or `-portable.zip` and has a SHA-256 digest from GitHub. A download with another hash is deleted. The installer then runs silently, or the portable version swaps its own files and puts them back if anything fails. The repository is `updates.repo` in `config.blood`, and must be readable without signing in.
+`update.blood` reads the repository's releases and picks the newest whose file name ends in `-setup.exe` or `-portable.zip` and has a SHA-256 digest from GitHub. A download with another hash is deleted. With `updates.auto` on, the checked file waits in `App.staged`, and `App.update_on_exit` hashes it again and installs it after the windows close, so a show is never interrupted. A copy built from source only reports new versions. The installer then runs silently, or the portable version swaps its own files and puts them back if anything fails. The repository is `updates.repo` in `config.blood`, and must be readable without signing in.
 
 ## Releasing
 

@@ -25,7 +25,7 @@ You need 64-bit Windows 10 (2004) or later and a graphics card with Vulkan 1.3.
 | `Bloodmilk-…-setup.exe` | Installs for your user. No administrator needed. |
 | `Bloodmilk-…-portable.zip` | Unzip anywhere you can write. Settings stay in its `data` folder. |
 
-The files are not code-signed yet, so Windows SmartScreen may warn about them. Both versions can update themselves from this repository's releases, and check each download against the SHA-256 GitHub publishes for it.
+The files are not code-signed yet, so Windows SmartScreen may warn about them. Both versions can update themselves from this repository's releases, and check each download against the SHA-256 GitHub publishes for it. Bloodmilk looks for a new version when it starts. Turn on **Update automatically** under **About** to have it downloaded too, and installed when you close Bloodmilk.
 
 ## Use
 

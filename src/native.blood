@@ -50,6 +50,8 @@ pub extern service Host {
     fn monitors() -> i32 = "bm_host_monitors"
     fn refresh() -> i32 = "bm_host_refresh"
     fn panel(show: i32) = "bm_panel_show"
+    fn panel_place(x: i32, y: i32, w: i32, h: i32, maximized: i32) = "bm_panel_place"
+    fn panel_window(action: i32) = "bm_panel_window"
     fn send(json: [u8]) = "bm_panel_send"
     fn browser_open(slot: i32, url: [u8], w: i32, h: i32, fps: i32, muted: i32) -> i32 = "bm_browser_open"
     fn browser_close(slot: i32) = "bm_browser_close"

@@ -275,14 +275,80 @@ const pages = {
       number('Start width', O, 'width', 160, 8192), number('Start height', O, 'height', 90, 8192, 'Window size used the next time Bloodmilk starts.'), pick('Graphics card', O, 'adapter', [['', 'Automatic'], ...full.adapters.map(a => [a, a])], 'Changes after a restart.')];
   },
   About() {
-    const o = update.offer, m = { '': '', none: 'You have the latest version.', offline: 'GitHub could not be reached.', available: o && `Version ${o.version} is ready to install.`, downloading: 'Downloading. Bloodmilk restarts when it is done.', failed: 'The update did not install. Nothing was changed.' }[update.state];
-    return [el('h2', {}, 'Bloodmilk ' + full.version), el('p', {}, `${full.portable ? 'Portable version' : 'Installed version'}, drawing on ${full.gpu}.`),
-      el('h2', {}, 'Updates'), check('Check when Bloodmilk starts', S.updates, 'check'), el('div', { className: 'row' }, button('Check now', () => { update = { state: '' }; send('check_update'); }), o && update.state !== 'downloading' && button('Install and restart', () => send('install_update'), { className: 'main' })), el('p', {}, m || ''), o && o.notes && el('pre', {}, o.notes),
+    const o = update.offer, m = { '': '', none: 'You have the latest version.', offline: 'GitHub could not be reached.', available: o && `Version ${o.version} is ready to install.`, downloading: 'Downloading.', staged: o && `Version ${o.version} is ready. It installs itself when you close Bloodmilk.`, failed: 'The update did not install. Nothing was changed.' }[update.state];
+    return [el('h2', {}, 'Bloodmilk ' + full.version), el('p', {}, `${full.portable ? 'Portable version' : full.updatable ? 'Installed version' : 'Built from source'}, drawing on ${full.gpu}.`),
+      el('h2', {}, 'Updates'), check('Check when Bloodmilk starts', S.updates, 'check', S.updates.auto ? 'Automatic updates always check.' : null), check('Update automatically', S.updates, 'auto', full.updatable ? 'Downloads a new version and installs it when you close Bloodmilk, never during a show.' : 'Works in the installed and portable versions. This copy only tells you about new ones.', draw), el('div', { className: 'row' }, button('Check now', () => { update = { state: '' }; send('check_update'); }), o && full.updatable && update.state !== 'downloading' && button('Install and restart', () => send('install_update'), { className: 'main' })), el('p', {}, m || ''), o && o.notes && el('pre', {}, o.notes),
       el('h2', {}, 'GitHub'), el('p', {}, 'Source code, new versions, and the place to report a problem or share a scene.'), button(full.home.replace('https://', ''), () => send('website'), { id: 'website' }),
       el('h2', {}, 'Hotkeys'), el('p', {}, 'F1 in the picture window shows them. Change them under Keys.'),
       el('h2', {}, 'Start again'), el('p', {}, 'Puts every setting back, including text, overlays, events and playlists. Your scene files stay.'), button('Reset all settings', e => { if (e.target.dataset.sure) send('reset'); else { e.target.dataset.sure = 1; e.target.textContent = 'Press again to reset everything'; } })];
   },
 };
+
+// ---- The highlight in the left bar slides to the open section, and the page follows it ----
+let tabs = null, wasTab = '';
+const calm = matchMedia('(prefers-reduced-motion: reduce)');
+function moveHere() {
+  const all = Object.keys(pages), b = tabs[all.indexOf(tab)], here = $('here'), to = { transform: `translateY(${b.offsetTop}px)`, height: b.offsetHeight + 'px' };
+  const from = { transform: getComputedStyle(here).transform, height: getComputedStyle(here).height }; // wherever it is now, even halfway
+  if (wasTab === tab) { if (!here.getAnimations().length) Object.assign(here.style, to); return; }
+  here.getAnimations().forEach(a => a.cancel());
+  Object.assign(here.style, to);
+  if (wasTab) {
+    const down = all.indexOf(tab) > all.indexOf(wasTab) ? 1 : -1;
+    $('page').scrollTop = 0;
+    if (!calm.matches) {
+      here.animate([from, to], { duration: 320, easing: 'cubic-bezier(.3, 1.25, .5, 1)' });
+      $('page').animate([{ opacity: 0, transform: `translateY(${down * 18}px)` }, { opacity: 1, transform: 'none' }], { duration: 220, easing: 'ease-out' });
+    }
+  }
+  wasTab = tab;
+}
+
+// ---- Click the logo ----
+let pours = 0, poured = 0, streams = [], flood = 0, pouring = false;
+const MOO = ['Moo.', 'Type O-moo negative.', 'Best served loud.', 'Do not refrigerate.', 'Shaken, stirred and slightly curdled.'];
+function pour() {
+  if (performance.now() - poured > 20000) pours = 0; // left alone, it starts small again
+  poured = performance.now();
+  const level = pours++ % MOO.length; // a tiny drip first, everything by the fifth click
+  toast(MOO[level]);
+  if (calm.matches) return;
+  document.querySelector('#brand svg').animate([0, 1, -.2, .55, 0].map(s => ({ transform: `scale(${1 + s * (.08 + level * .06)})` })), { duration: 620, easing: 'ease-in-out' });
+  const now = performance.now(), brand = $('brand').getBoundingClientRect();
+  const wide = [brand.width, brand.width * 1.3, innerWidth * .4, innerWidth * .75, innerWidth][level], n = level < 2 ? 2 + level * 3 : Math.max(6, Math.round(wide / 85));
+  const reach = [.05, .13, .3, .55, .95][level], thick = [.4, .55, .75, .9, 1][level], left = level < 2 ? brand.left : 0;
+  for (let i = 0; i < n; i++) streams.push({ at: now + Math.random() * 420, x: left + (i + .2 + Math.random() * .6) / n * wide, r: (5 + Math.random() * 11) * thick, long: (.35 + Math.random() * .65) * reach * innerHeight, life: 1500 + Math.random() * 900, milk: (i + level) % 2 === 1 });
+  if (level === 4) flood = now;
+  if (!pouring) { pouring = true; requestAnimationFrame(drip); }
+}
+function drip(now) {
+  const c = $('pour'), g = c.getContext('2d'), k = devicePixelRatio, w = innerWidth, h = innerHeight, top = document.querySelector('header').offsetHeight;
+  c.style.display = 'block'; if (c.width !== Math.round(w * k) || c.height !== Math.round(h * k)) { c.width = Math.round(w * k); c.height = Math.round(h * k); }
+  g.setTransform(k, 0, 0, k, 0, 0); g.clearRect(0, 0, w, h);
+  g.beginPath(); g.rect(0, top, w, h); g.save(); g.clip();
+  streams = streams.filter(s => now < s.at + s.life);
+  for (const s of streams) {
+    const t = (now - s.at) / s.life; if (t < 0) continue;
+    const y = top + s.long * (1 - (1 - t) ** 3), r = s.r * (1 - t * .25), neck = r * Math.max(.12, .75 - t * .7);
+    const paint = g.createLinearGradient(0, top, 0, y + r); paint.addColorStop(0, s.milk ? '#fff4e6' : '#a80828'); paint.addColorStop(1, s.milk ? '#f3d9c4' : '#ff5c58');
+    g.globalAlpha = Math.min(1, (1 - t) * 3); g.fillStyle = paint; g.beginPath();
+    g.moveTo(s.x - r * 1.9, top); g.quadraticCurveTo(s.x - neck, top + r, s.x - neck, top + r * 2.4 * Math.min(1, t * 5)); g.lineTo(s.x - neck, y - r); g.quadraticCurveTo(s.x - r, y - r * .5, s.x - r, y);
+    g.arc(s.x, y, r, Math.PI, 0, true); g.quadraticCurveTo(s.x + r, y - r * .5, s.x + neck, y - r); g.lineTo(s.x + neck, top + r * 2.4 * Math.min(1, t * 5)); g.quadraticCurveTo(s.x + neck, top + r, s.x + r * 1.9, top); g.fill();
+  }
+  g.globalAlpha = .94;
+  const f = flood ? (now - flood - 500) / 3600 : 1; // the fifth click fills the window, then drains it
+  if (flood && f > 0 && f < 1) {
+    const full = Math.sin(Math.PI * f) ** .7 * (h - top + 60);
+    for (const [paint, lift, speed, size] of [['#a80828', 34, .0021, 15], ['#ff5c58', 14, -.0027, 12], ['#fff4e6', -16, .0024, 17]]) {
+      g.fillStyle = paint; g.beginPath(); g.moveTo(0, h);
+      for (let x = 0; x <= w + 12; x += 12) g.lineTo(x, h + 30 - full - lift + Math.sin(x * .011 + now * speed) * size + Math.sin(x * .023 - now * speed * 1.7) * size * .4);
+      g.lineTo(w, h); g.fill();
+    }
+  }
+  g.restore();
+  if (f >= 1) flood = 0;
+  if (streams.length || flood) requestAnimationFrame(drip); else { pouring = false; c.style.display = 'none'; }
+}
 
 function draw() {
   if (!full) return;
@@ -292,7 +358,9 @@ function draw() {
   page.scrollTop = at;
   if ($('library')) $('library').scrollTop = libraryAt;
   if (id && $(id)) $(id).focus();
-  $('tabs').replaceChildren(...Object.keys(pages).map(t => el('button', { type: 'button', role: 'tab', 'aria-selected': t === tab, onclick: () => { tab = t; capture = ''; draw(); page.scrollTop = 0; } }, t === 'About' && update.state === 'available' ? 'About (update)' : t)));
+  if (!tabs) { tabs = Object.keys(pages).map(t => el('button', { type: 'button', role: 'tab', onclick: () => { tab = t; capture = ''; draw(); } }, t)); $('tabs').append(...tabs); }
+  Object.keys(pages).forEach((t, i) => { tabs[i].setAttribute('aria-selected', t === tab); if (t === 'About') tabs[i].textContent = ['available', 'staged'].includes(update.state) ? 'About (update)' : t; });
+  moveHere();
   $('auto').setAttribute('aria-pressed', S.auto);
 }
 let toastTimer;
@@ -300,7 +368,7 @@ function toast(t) { $('toast').textContent = t; $('toast').classList.add('show')
 const span = s => s >= 86400 ? (s < 172800 ? '1 day' : Math.floor(s / 86400) + ' days') : s >= 3600 ? Math.floor(s / 3600) + ' h ' + Math.floor(s % 3600 / 60) + ' min' : s >= 60 ? Math.floor(s / 60) + ' min' : s + ' s';
 
 function receive(m) {
-  if (m.t === 'full') { full = m; S = m.settings; if (draft && !draft.dirty) draft = null; $('version').textContent = m.version; draw(); }
+  if (m.t === 'full') { full = m; S = m.settings; if (draft && !draft.dirty) draft = null; draw(); }
   if (m.t === 'note') toast(m.text);
   if (m.t === 'update') { update = m; draw(); }
   if (m.t === 'live' && full) {
@@ -317,6 +385,10 @@ function receive(m) {
   }
 }
 for (const b of document.querySelectorAll('[data-cmd]')) b.onclick = () => send(b.dataset.cmd);
+for (const b of document.querySelectorAll('[data-window]')) b.onclick = () => send('window', { id: b.dataset.window });
+const sized = () => { /* the outer size is late here */ const big = innerWidth >= screen.availWidth && innerHeight >= screen.availHeight - 1; document.body.classList.toggle('big', big); $('maximize').setAttribute('aria-label', big ? 'Restore' : 'Maximize'); if (tabs) moveHere(); };
+let settle; addEventListener('resize', () => { sized(); clearTimeout(settle); settle = setTimeout(sized, 250); }); sized();
+$('brand').onclick = pour;
 $('auto').onclick = () => { S.auto = !S.auto; $('auto').setAttribute('aria-pressed', S.auto); changed(); };
 if (host) { host.addEventListener('message', e => receive(e.data)); send('ready'); }
 window.receive = receive; // lets tools/ui-test.html drive the page without the app

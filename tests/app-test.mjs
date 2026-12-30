@@ -15,7 +15,8 @@ const cache = join(root, 'build/check-data/cache'); if (existsSync(cache)) cpSyn
 writeFileSync(join(data, 'settings.json'), JSON.stringify({ updates: { check: false }, auto: false, events: [] }));
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const port = 9333;
-const app = spawn(join(process.env.BLOODMILK_APP || join(root, 'build/app'), 'Bloodmilk.exe'), ['--data', data, '--scene', 'plasma_veins', '--panel', '--demo'], { env: { ...process.env, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${port}` }, stdio: 'inherit' });
+const start = () => spawn(join(process.env.BLOODMILK_APP || join(root, 'build/app'), 'Bloodmilk.exe'), ['--data', data, '--scene', 'plasma_veins', '--panel', '--demo'], { env: { ...process.env, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${port}` }, stdio: 'inherit' });
+const app = start();
 let exited = null; app.on('exit', c => exited = c);
 
 let failed = 0;
@@ -54,6 +55,7 @@ try {
 
   ok('panel has the app state', await until(() => js('!!full && !!live.scene')));
   await shot('welcome'); ok('the start says how to open the settings', count('welcome', ...WORDS) > 100, count('welcome', ...WORDS));
+  ok('the controls first open at 70% of the screen', await js(`Math.abs(innerWidth / screen.availWidth - .7) < .02 && Math.abs(innerHeight / screen.availHeight - .7) < .02 && !document.body.classList.contains('big')`), await js('innerWidth + "x" + innerHeight + " of " + screen.availWidth + "x" + screen.availHeight'));
   ok('scenes listed', await js('full.scenes.length') >= 45, await js('full.scenes.length'));
   for (const t of await js('Object.keys(pages)')) { await js(`tab = '${t}'; draw()`); await sleep(150); await picture('panel-' + t); ok('tab ' + t, await js(`document.querySelectorAll('#page h2').length > 0`)); }
 
@@ -77,6 +79,7 @@ try {
     await mouse('mouseReleased', b); await sleep(100);
   };
   const row = id => `#library .item:has([data-scene=${id}]) .play`, picked = () => js(`draft.scenes.join()`);
+  await sleep(600); // a redraw would end the drag
   await dragTo(row('glass_cells'), '#zone'); await dragTo(row('vinyl_groove'), '#zone', .4); await dragTo(row('aurora_curtain'), '[data-pick=glass_cells]', -.4);
   ok('scenes drag into the playlist', await picked() === 'aurora_curtain,glass_cells,vinyl_groove', await picked());
   await dragTo('[data-pick=vinyl_groove] .grow', '[data-pick=aurora_curtain]', -.4);
@@ -174,6 +177,23 @@ try {
   await set(`S.perf.scale = 1; S.output.fullscreen = true`); const small = await js('live.width'); ok('full screen', await until(() => js(`live.width > 1500`)), await js('live.width + "x" + live.height'));
   await set(`S.output.fullscreen = false`); ok('back to a window', await until(() => js(`live.width < 1500`)));
   for (const d of (await js('full.devices')).filter(d => d.kind === 0)) { await set(`S.audio.main = { on: true, kind: 0, id: ${JSON.stringify(d.id)}, gain: 1 }`); const st = await until(async () => { const s = await js('live.main_state'); return s === 2 && s; }, 2500); ok('listen to an output device', st === 2, 'state ' + await js('live.main_state')); }
+  // The left bar's highlight slides, and the page has only the new section.
+  await js(`tab = 'Scenes'; draw()`); await sleep(500);
+  const bar = () => js(`(() => { const h = document.getElementById('here').getBoundingClientRect(), b = document.querySelector('#tabs [aria-selected=true]').getBoundingClientRect(); return Math.abs(h.top - b.top) + Math.abs(h.height - b.height); })()`);
+  ok('the highlight sits on the open section', await bar() < 2, await bar());
+  const gaps = await js(`(async () => { [...document.querySelectorAll('#tabs button')].find(b => b.textContent === 'Audio').click(); const out = [], b = document.querySelector('#tabs [aria-selected=true]'); for (let i = 0; i < 40; i++) { await new Promise(requestAnimationFrame); out.push(Math.round(document.getElementById('here').getBoundingClientRect().top - b.getBoundingClientRect().top)); } return out; })()`);
+  ok('and slides to the next one', new Set(gaps).size > 5 && Math.abs(gaps[gaps.length - 1]) < 2 || await js('calm.matches'), gaps.slice(0, 12).join(' '));
+
+  // Title bar, logo and updates.
+  ok('the version is only in About', !await js(`document.querySelector('header').textContent.includes(full.version)`) && await js(`tab = 'About'; draw(); document.getElementById('page').textContent.includes(full.version)`));
+  ok('automatic updates start switched off', await js(`S.updates.auto === false && document.getElementById('page').textContent.includes('Update automatically')`)); await sleep(400); await picture('panel-about');
+  ok('Blood and milk stand on one line', await js(`(() => { const foot = q => { const n = document.querySelector(q), m = document.createElement('span'); m.style.cssText = 'display:inline-block;width:0;height:0'; n.append(m); const y = m.getBoundingClientRect().bottom; m.remove(); return y; }; return Math.abs(foot('.blood') - foot('.milk')) < .6; })()`));
+  const drops = []; for (let i = 0; i < 5; i++) { await js(`streams = []; document.getElementById('brand').click()`); drops.push(await js(`Math.round(streams.reduce((n, s) => n + s.long * s.r, 0))`)); await sleep(650); if (i < 3) await picture('panel-pour-' + (i + 1)); }
+  ok('each click pours more', drops.every((d, i) => !i || d > drops[i - 1]) && drops[0] * 100 < drops[4], drops.join(' ')); await sleep(700); await picture('panel-pour'); await sleep(1500); await picture('panel-flood');
+  ok('the logo pours', await js('pouring || calm.matches')); ok('and cleans up', await until(() => js(`!pouring && getComputedStyle(document.getElementById('pour')).display === 'none'`), 8000));
+  await js(`document.getElementById('maximize').click()`); ok('the title bar maximizes', await until(() => js(`document.body.classList.contains('big')`)) && await until(() => saved().controls?.maximized)); await picture('panel-maximized');
+  await js(`document.getElementById('maximize').click()`); ok('and restores', await until(() => js(`!document.body.classList.contains('big')`)) && await until(() => saved().controls?.maximized === false));
+
   await js(`send('reset')`); ok('reset', await until(() => js(`S.look.theme === 'Bloodmilk' && S.events.length === 4`)));
   await js(`tab = 'Events'; openCards.add('e0'); draw()`); await sleep(200); await picture('panel-events-open');
   ok('no script errors in the panel', errors.length === 0, errors.join('\n'));
@@ -182,5 +202,14 @@ try {
 } catch (e) { ok('run', false, e.stack); }
 ok('app still running', exited === null);
 app.kill();
+
+// The controls open where they were last time.
+try {
+  await sleep(1500); const file = join(data, 'settings.json'), set = JSON.parse(readFileSync(file, 'utf8')); set.controls = { ...set.controls, x: set.controls.x - 60, y: set.controls.y + 25, width: set.controls.width - 90, height: set.controls.height - 40 }; writeFileSync(file, JSON.stringify(set));
+  const second = start(); const t = await until(async () => (await (await fetch(`http://127.0.0.1:${port}/json`)).json()).find(t => t.url.includes('panel.bloodmilk.example')), 60000);
+  await until(() => new Promise((yes, no) => { const w = new WebSocket(t.webSocketDebuggerUrl); w.onopen = () => { w.close(); yes(true); }; w.onerror = no; })); await sleep(1500);
+  const now = JSON.parse(readFileSync(file, 'utf8')).controls; ok('the controls open where they were', ['x', 'y', 'width', 'height'].every(k => now[k] === set.controls[k]), JSON.stringify(now));
+  second.kill(); await sleep(3000); // its browser lets go of the folder a little later
+} catch (e) { ok('second start', false, e.stack); }
 console.log(failed ? `${failed} failed` : 'all passed');
 process.exit(failed ? 1 : 0);

@@ -67,6 +67,10 @@ void bm_host_topmost(int32_t on);
 int32_t bm_host_monitors(void);
 int32_t bm_host_refresh(void); // Hz of the display the window is on
 void bm_panel_show(int32_t on);
+// Where the controls open, in screen pixels. width 0 = centred, 70% of the screen.
+// Moves come back from bm_host_poll as 'W' and "x y width height maximized".
+void bm_panel_place(int32_t x, int32_t y, int32_t w, int32_t h, int32_t maximized);
+void bm_panel_window(int32_t action); // 0 close, 1 minimize, 2 maximize or restore
 void bm_panel_send(const uint8_t *json, size_t len);
 
 // ---- Browser overlays (browser_webview2.cpp) -------------------------------
