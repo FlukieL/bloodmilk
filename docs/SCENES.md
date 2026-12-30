@@ -27,7 +27,7 @@ The file starts with comment lines, with no blank line between them:
 | `author` | Shown when the mouse rests on the scene. |
 | `tags` | How it feels, separated by commas, up to eight. People pick tags to make playlists that follow them. Use these where they fit: bright, calm, dark, dreamy, elegant, energetic, hypnotic, moody, playful, retro, spacey, trippy. |
 | `kind` | `scene` (the default), `layer` (drawn on top, driven by the second audio input) or `event` (drawn on top while an event runs). Transitions need no `kind`. |
-| `param` | A slider: its name, then its starting value from 0 to 1. Up to 8. Read the first with `param(0)`. |
+| `param` | A slider: its name, then its starting value from 0 to 1. Up to 8. Read the first with `param(0)`. `Friends 3 from 1 to 7` gives whole numbers, and `Mouth: Smile, Fangs, Cat` gives a list to pick from, where `param` is 0 for the first name. |
 
 ## A transition
 

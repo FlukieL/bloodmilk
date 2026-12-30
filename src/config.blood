@@ -137,6 +137,12 @@ pub struct Text {
     pub scroll_gap: f32 = 0.1
     /// Extra space between letters, as a share of the text size.
     pub spacing: f32 = 0.0
+    /// Come and go: show for `stay` seconds, every `every` seconds.
+    pub timed: bool = false
+    pub every: f32 = 300.0
+    pub stay: f32 = 60.0
+    /// Seconds to fade in, and to fade out.
+    pub fade: f32 = 2.0
 }
 
 @derive(std.Json)
@@ -205,6 +211,8 @@ pub struct Ui {
     pub hint: bool = true
     pub on_top: bool = false
     pub motion: bool = true
+    /// Scene, resolution and frame rate in the picture window's title bar.
+    pub title: bool = true
     /// Size of everything in the window.
     pub size: f32 = 1.0
     /// The last title bar and page colours, for before the page has loaded.
@@ -289,6 +297,9 @@ pub fn Settings.tidy(mut s: Settings) {
         t.scroll_speed = fix(t.scroll_speed, 0.0, 5.0)
         t.scroll_gap = fix(t.scroll_gap, 0.0, 4.0)
         t.spacing = fix(t.spacing, -0.2, 2.0)
+        t.every = fix(t.every, 1.0, 86400.0)
+        t.stay = fix(t.stay, 1.0, 86400.0)
+        t.fade = fix(t.fade, 0.0, 60.0)
     }
     while s.browsers.len() > 8 { let _ = try s.browsers.pop() }
     for b in mut s.browsers {

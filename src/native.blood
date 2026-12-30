@@ -47,6 +47,7 @@ pub extern service Host {
     fn poll(mut out: [u8]) -> i32 = "bm_host_poll"
     fn fullscreen(on: i32, monitor: i32) = "bm_host_fullscreen"
     fn topmost(on: i32) = "bm_host_topmost"
+    fn title(text: [u8]) = "bm_host_title"
     fn monitors() -> i32 = "bm_host_monitors"
     fn refresh() -> i32 = "bm_host_refresh"
     fn panel(show: i32) = "bm_panel_show"

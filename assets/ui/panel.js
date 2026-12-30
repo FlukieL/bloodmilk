@@ -43,6 +43,12 @@ const ofKind = k => full.scenes.filter(s => s.kind === k);
 const names = k => ofKind(k).map(s => [s.id, s.name]);
 const again = () => { changed(); draw(); };
 
+// Minutes and seconds, kept as seconds.
+function duration(label, o, k, note) {
+  const part = (get, put, max, name) => el('input', { type: 'number', min: 0, max, value: get(), ariaLabel: label + ', ' + name, onchange: e => { const v = Math.min(max, Math.max(0, Math.round(+e.target.value) || 0)); o[k] = Math.max(1, put(v)); min.value = Math.floor(o[k] / 60); sec.value = Math.round(o[k] % 60); changed(); } });
+  const min = part(() => Math.floor(o[k] / 60), v => v * 60 + o[k] % 60, 1439, 'minutes'), sec = part(() => Math.round(o[k] % 60), v => Math.floor(o[k] / 60) * 60 + v, 59, 'seconds');
+  return el('div', { className: 'field' }, el('label', {}, label), el('div', { className: 'time' }, min, 'min', sec, 's'), el('span'), note && el('small', {}, note));
+}
 function sceneParams(id) {
   const s = full.scenes.find(x => x.id === id);
   if (!s || !s.params.length) return el('p', {}, 'This one has no sliders.');
@@ -50,7 +56,7 @@ function sceneParams(id) {
   const values = p ? p.values : s.params.map(x => x.value);
   s.params.forEach((x, i) => { if (values[i] === undefined) values[i] = x.value; });
   const store = () => { if (!S.params.includes(p)) { p = { scene: id, values }; S.params.push(p); } };
-  return el('div', {}, s.params.map((x, i) => { const r = percent(x.name, values, i); r.addEventListener('input', store); return r; }),
+  return el('div', {}, s.params.map((x, i) => { const r = x.options.length ? pick(x.name, values, i, x.options.map((o, n) => [n, o])) : x.whole ? range(x.name, values, i, x.low, x.high, 1) : percent(x.name, values, i); r.addEventListener('change', store, true); r.addEventListener('input', store); return r; }),
     button('Reset sliders', () => { S.params = S.params.filter(x => x.scene !== id); again(); }, { className: 'quiet' }));
 }
 const broken = list => list.filter(s => s.error).map(s => el('details', { className: 'card' }, el('summary', {}, s.name, el('small', {}, 'has an error')), el('div', {}, el('pre', {}, s.error))));
@@ -264,8 +270,9 @@ const pages = {
   },
   Text() {
     return [el('h2', {}, 'Text and logos'), el('p', {}, 'Titles, names and pictures over the visuals. Drop a PNG or JPG onto the picture window to add a logo.'),
-      button('Add text', () => { openCards.add('x' + S.texts.length); S.texts.push({ on: true, text: 'Your text', image: '', font: 'Segoe UI', size: .08, weight: 700, italic: false, color: '#ffffff', scheme: false, opacity: 1, x: .5, y: .9, outline: 0, outline_color: '#000000', glow: .5, glow_color: '#c4122f', pulse: .15, wobble: 0, shimmer: 0, feed: false, follow: '', radius: .6, offset: .6, travel: 0, repeat: false, scroll: '', scroll_speed: .15, scroll_gap: .1, spacing: 0 }); again(); }, { className: 'main' }), el('p'),
-      S.texts.map((t, i) => card('x' + i, t.image ? t.image.split(/[\\/]/).pop() : t.text || 'Empty', t.on ? '' : 'hidden', check('Show', t, 'on'),
+      button('Add text', () => { openCards.add('x' + S.texts.length); S.texts.push({ on: true, text: 'Your text', image: '', font: 'Segoe UI', size: .08, weight: 700, italic: false, color: '#ffffff', scheme: false, opacity: 1, x: .5, y: .9, outline: 0, outline_color: '#000000', glow: .5, glow_color: '#c4122f', pulse: .15, wobble: 0, shimmer: 0, feed: false, follow: '', radius: .6, offset: .6, travel: 0, repeat: false, scroll: '', scroll_speed: .15, scroll_gap: .1, spacing: 0, timed: false, every: 300, stay: 60, fade: 2 }); again(); }, { className: 'main' }), el('p'),
+      S.texts.map((t, i) => card('x' + i, t.image ? t.image.split(/[\\/]/).pop() : t.text || 'Empty', !t.on ? 'hidden' : t.timed ? 'comes and goes' : '', check('Show', t, 'on'),
+        check('Come and go', t, 'timed', 'Fades in for a while, then leaves until next time.', draw), t.timed && [duration('Appears every', t, 'every', 'Counts from now. Changing a time starts it again.'), duration('Stays for', t, 'stay'), range('Fade', t, 'fade', 0, 10, 0.5, null, v => (+v).toFixed(1) + ' s')],
         t.image ? text('Picture file', t, 'image') : [field('Text', el('textarea', { rows: 2, value: t.text, oninput: e => { t.text = e.target.value; changed(); } })), fontPicker(t, i), pick('Weight', t, 'weight', [[100, 'Thin'], [200, 'Extra light'], [300, 'Light'], [400, 'Regular'], [500, 'Medium'], [600, 'Semibold'], [700, 'Bold'], [800, 'Extra bold'], [900, 'Black']], 'A font without this weight uses its nearest one.'), percent('Letter spacing', t, 'spacing', -0.1, 1), check('Italic', t, 'italic'), check('Use the colour scheme', t, 'scheme'), color('Colour', t, 'color')],
         pick('Shape', t, 'follow', [['', 'Straight'], ['scene', 'Follow the scene'], ['circle', 'Around a circle'], ['wave', 'On a moving wave']], t.follow === 'scene' ? 'Bends around the shapes in each scene, such as the edge of a ring. Scenes without one use a gentle wave.' : null, () => { if (t.follow && t.scroll && t.scroll !== 'right') t.scroll = 'left'; draw(); }),
         [pick('Marquee', t, 'scroll', [['', 'Off'], ['left', 'Scroll left'], ['right', 'Scroll right'], ...(t.follow ? [] : [['up', 'Scroll up'], ['down', 'Scroll down'], ['bounce', 'Side to side']])], t.follow ? 'Loops along the shape at full size, however long the text is.' : null, draw),
@@ -308,7 +315,7 @@ const pages = {
     return [el('h2', {}, 'Speed'), full.driver_limit > 0 && el('p', { className: 'warn', id: 'driver-limit' }, `NVIDIA's driver is set to hold Bloodmilk at ${full.driver_limit} fps, whatever you choose here. To change that, open NVIDIA Control Panel, then Manage 3D settings, and turn off Max Frame Rate.`), pick('Frame rate', P, 'fps', [[-1, `Match the display (${full.refresh} Hz)`], [24, '24'], [30, '30'], [60, '60'], [75, '75'], [90, '90'], [120, '120'], [144, '144'], [165, '165'], [240, '240'], [0, 'No limit']]), check('Match the display (VSync)', P, 'vsync', `Prevents tearing. The frame rate cannot go above the display's ${full.refresh} Hz.`),
       percent('Render size', P, 'scale', 0.25, 2, 'Lower is faster. Above 100% is smoother and slower.'), percent('Trail detail', P, 'trail_scale', 0.25, 1), check('Lower the size when needed', P, 'adaptive', 'Drops the render size when the graphics card cannot keep up, then raises it again.'), percent('Sharpen', P, 'sharpen'), check('Glow pass', P, 'bloom'),
       check('NVIDIA Reflex', P, 'nvidia', full.reflex ? 'Active. Keeps the picture closer to the sound.' : 'Needs a recent NVIDIA card. Turning it on may need a restart.'),
-      el('h2', {}, 'Window'), check('Full screen', O, 'fullscreen'), pick('Display', O, 'monitor', [[-1, 'The one the window is on'], ...Array.from({ length: full.monitors }, (_, i) => [i, 'Display ' + (i + 1)])]), check('Stay on top', O, 'topmost'),
+      el('h2', {}, 'Window'), check('Full screen', O, 'fullscreen'), pick('Display', O, 'monitor', [[-1, 'The one the window is on'], ...Array.from({ length: full.monitors }, (_, i) => [i, 'Display ' + (i + 1)])]), check('Stay on top', O, 'topmost'), check('Details in the title bar', S.ui, 'title', 'Shows the scene, resolution and frame rate.'),
       number('Start width', O, 'width', 160, 8192), number('Start height', O, 'height', 90, 8192, 'Window size used the next time Bloodmilk starts.'), pick('Graphics card', O, 'adapter', [['', 'Automatic'], ...full.adapters.map(a => [a, a])], 'Changes after a restart.')];
   },
   UI() {

@@ -2,7 +2,7 @@ namespace bloodmilk.version
 
 // Semantic version order, as used by GitHub release tags.
 
-pub const CURRENT: str = "0.6.0-alpha"
+pub const CURRENT: str = "0.6.1-alpha"
 pub const HOME: str = "https://github.com/FlukieL/bloodmilk"
 
 fn core(v: str) -> [i64; 3] {

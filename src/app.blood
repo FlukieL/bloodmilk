@@ -71,6 +71,11 @@ pub struct App {
     pub staged: Option<Staged> = .None
     pub updatable: bool = false
     pub hide_text: bool = false
+    /// The texts as they are in this frame, without those that are away.
+    pub texts: Vec<bloodmilk.config.Text> = []
+    pub timers: Vec<Timer> = []
+    pub title: str = ""
+    pub title_in: f32 = 0.0
     pub hide_browsers: bool = false
     /// Play the built-in test track instead of listening.
     pub demo: bool = false
@@ -118,9 +123,10 @@ priv fn App.update_note(mut a: App, state: str) needs { bloodmilk.native.Host } 
 fn flag(b: bool) -> i32 { if b { 1 } else { 0 } }
 
 pub fn App.params_for(a: App, id: str) -> Vec<f32> {
-    for p in a.set.params { if p.scene == id { return p.values.clone() } }
     let out: Vec<f32> = []
-    if a.lib.index(id) is .Some(i) { for p in a.lib.scenes[i].params { out.push(p.value) } }
+    for p in a.set.params { if p.scene == id { out = p.values.clone() } }
+    // A scene may have gained sliders since these were saved.
+    if a.lib.index(id) is .Some(i) { for k in out.len()..a.lib.scenes[i].params.len() { out.push(a.lib.scenes[i].params[k].value) } }
     out
 }
 
@@ -451,7 +457,7 @@ priv fn App.act(mut a: App, slot: str, at: u64, dt: f32) -> i32 needs { bloodmil
         let params = a.params_for(actor.id)
         let none: Vec<bloodmilk.config.Text> = []
         let fed = slot == "cast" && !a.hide_text
-        a.stage.play(mut actor, a.lib.scenes[i], params, a.set.perf.trail_scale, if fed { a.set.texts.view_of() } else { none.view_of() },
+        a.stage.play(mut actor, a.lib.scenes[i], params, a.set.perf.trail_scale, if fed { a.texts.view_of() } else { none.view_of() },
             if slot == "layer" { a.side } else { a.main }, dt)
         out = actor.out
     }
@@ -467,8 +473,52 @@ fn banner(text: str, size: f32, y: f32) -> bloodmilk.config.Text {
     bloodmilk.config.Text { text: text.clone(), size, y, weight: 900, scheme: true, glow: 1.0, outline: 3.0, pulse: 0.4, shimmer: 0.6 }
 }
 
+/// When a text that comes and goes began. It starts again when its times change.
+pub struct Timer { pub key: str = "", pub age: f32 = 0.0 }
+
+priv fn App.time_texts(mut a: App, dt: f32) {
+    let now = a.set.texts.clone()
+    a.timers.truncate(now.len())
+    while a.timers.len() < now.len() { a.timers.push(Timer {}) }
+    for i in 0..now.len() {
+        if !now[i].timed { a.timers[i].key = "" }
+        if !now[i].on || !now[i].timed { continue }
+        let key = "${now[i].every}|${now[i].stay}|${now[i].fade}"
+        if a.timers[i].key != key { a.timers[i] = Timer { key, age: 0.0 } } else { a.timers[i].age += dt }
+        if a.timers[i].age >= now[i].every { a.timers[i].age -= now[i].every }
+        let seen = bloodmilk.show.come_and_go(a.timers[i].age, now[i].every, now[i].stay, now[i].fade)
+        now[i].opacity *= seen
+        if seen <= 0.0 { now[i].on = false }
+    }
+    a.texts = move now
+}
+
+/// The scene, resolution and frame rate, for the title bar.
+fn caption(scene: str, w: i32, h: i32, scale: f32, fps: f32) -> str {
+    let share = if std.f32.abs(scale - 1.0) > 0.005 { " at ${(scale * 100.0 + 0.5).to_i32()}%" } else { "" }
+    let name = if scene.is_empty() { "" } else { "  ·  $scene" }
+    "Bloodmilk$name  ·  $w × $h$share  ·  ${(fps + 0.5).to_i32()} fps"
+}
+
+test "the title bar says what is on" {
+    assert caption("Night Sea", 1920, 1080, 1.0, 119.9) == "Bloodmilk  ·  Night Sea  ·  1920 × 1080  ·  120 fps"
+    assert caption("", 1920, 1080, 0.75, 60.0) == "Bloodmilk  ·  1920 × 1080 at 75%  ·  60 fps"
+}
+
+/// Once a second, and at once with a new scene or size.
+priv fn App.retitle(mut a: App, w: i32, h: i32, dt: f32) needs { bloodmilk.native.Host } {
+    a.title_in -= dt
+    let key = "${a.showing()}|$w|$h|${a.set.ui.title}"
+    if a.title_in > 0.0 && a.title == key { return }
+    a.title = key
+    a.title_in = 1.0
+    let name = if a.lib.index(a.showing()) is .Some(i) { a.lib.scenes[i].name.clone() } else { "" }
+    bloodmilk.native.Host.title(if a.set.ui.title { caption(name, w, h, a.scale, a.fps) } else { "Bloodmilk" })
+}
+
 /// Draws everything. The caller has already begun the GPU frame.
 pub fn App.draw(mut a: App, w: i32, h: i32, dt: f32) needs { bloodmilk.native.Gpu, bloodmilk.native.Host } {
+    a.retitle(w, h, dt)
     a.stage.resize(w, h, a.scale)
     a.stage.frame += 1
     a.stage.clock((a.time - std.f64.floor(a.time / 1000.0) * 1000.0).to_f32(), dt)
@@ -481,7 +531,8 @@ pub fn App.draw(mut a: App, w: i32, h: i32, dt: f32) needs { bloodmilk.native.Gp
         a.palette[i] = bloodmilk.analysis.ease(a.palette[i], want[i], 2.5, dt)
         a.stage.u.f[bloodmilk.gfx.PAL + i] = a.palette[i]
     }
-    let texts = a.set.texts.clone()
+    a.time_texts(dt)
+    let texts = a.texts.clone()
     if !a.hide_text { for i in 0..texts.len() { if texts[i].on { a.stage.prepare(i, texts[i]) } } }
 
     if a.cast.len() > 1 {
@@ -627,10 +678,13 @@ priv fn App.sliders_card(a: App, at: u64) -> str {
     let list = a.lib.scenes[at].params.clone()
     for i in 0..list.len() {
         let v = if i < values.len() { values[i] } else { list[i].value }
+        let share = (v - list[i].low) / (list[i].high - list[i].low)
+        let pick = std.f32.max(v + 0.5, 0.0).to_u64()
+        let shown = if pick < list[i].options.len() { list[i].options[pick].clone() } else if list[i].whole { "$pick" } else { "${(v * 100.0 + 0.5).to_i32()}%" }
         let bar = ""
-        for k in 0..20 { bar.push(if k.to_f32() + 0.5 < v * 20.0 { "█" } else { "░" }) }
+        for k in 0..20 { bar.push(if k.to_f32() + 0.5 < share * 20.0 { "█" } else { "░" }) }
         let mark = if i == a.slider { "▸ " } else { "   " }
-        out.push("$mark${list[i].name}\t$bar  ${(v * 100.0 + 0.5).to_i32()}%\n")
+        out.push("$mark${list[i].name}\t$bar  $shown\n")
     }
     std.text.trim_end(out)
 }
@@ -657,8 +711,9 @@ priv fn App.adjust(mut a: App, action: str) {
         _ => {
             let values = a.params_for(id)
             for i in values.len()..n { values.push(a.lib.scenes[at].params[i].value) }
-            let by: f32 = if action == "slider_more" { 0.05 } else { -0.05 }
-            values[a.slider] = std.f32.clamp(values[a.slider] + by, 0.0, 1.0)
+            let slider = a.lib.scenes[at].params[a.slider].clone()
+            let step: f32 = if slider.whole { 1.0 } else { 0.05 }
+            values[a.slider] = std.f32.clamp(values[a.slider] + (if action == "slider_more" { step } else { -step }), slider.low, slider.high)
             let found = false
             for p in mut a.set.params { if p.scene == id {
                 p.values = values.clone()

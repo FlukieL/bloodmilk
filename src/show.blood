@@ -78,6 +78,23 @@ test "a loud moment keeps the layer for a while" {
     assert left > 0.4 && left < 0.6
 }
 
+/// How visible a text that comes and goes is, `age` seconds after it first appeared.
+pub fn come_and_go(age: f32, every: f32, stay: f32, fade: f32) -> f32 {
+    if stay >= every { return 1.0 }
+    let at = age - std.f32.floor(age / every) * every
+    if at >= stay { return 0.0 }
+    let slope = std.f32.max(std.f32.min(fade, stay * 0.5), 0.001)
+    std.f32.clamp(std.f32.min(at, stay - at) / slope, 0.0, 1.0)
+}
+
+test "timed text fades in, stays, fades out and comes back" {
+    assert come_and_go(0.0, 300.0, 60.0, 2.0) == 0.0 && come_and_go(1.0, 300.0, 60.0, 2.0) == 0.5
+    assert come_and_go(30.0, 300.0, 60.0, 2.0) == 1.0 && come_and_go(59.0, 300.0, 60.0, 2.0) == 0.5
+    assert come_and_go(60.0, 300.0, 60.0, 2.0) == 0.0 && come_and_go(299.0, 300.0, 60.0, 2.0) == 0.0
+    assert come_and_go(330.0, 300.0, 60.0, 2.0) == 1.0
+    assert come_and_go(0.0, 60.0, 60.0, 2.0) == 1.0 && come_and_go(1.0, 10.0, 2.0, 30.0) == 1.0
+}
+
 test "list order goes both ways and wraps" {
     let r = std.rand.seeded(1)
     let p: Vec<str> = ["a", "b", "c"]

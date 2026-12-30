@@ -22,14 +22,14 @@ using Microsoft::WRL::Callback;
 using Microsoft::WRL::ComPtr;
 
 namespace {
-constexpr UINT WM_BM_FULL = WM_APP + 1, WM_BM_TOP = WM_APP + 2, WM_BM_PANEL = WM_APP + 3, WM_BM_SEND = WM_APP + 4, WM_BM_STOP = WM_APP + 5,
+constexpr UINT WM_BM_TITLE = WM_APP + 12, WM_BM_FULL = WM_APP + 1, WM_BM_TOP = WM_APP + 2, WM_BM_PANEL = WM_APP + 3, WM_BM_SEND = WM_APP + 4, WM_BM_STOP = WM_APP + 5,
     WM_BM_PLACE = WM_APP + 6, WM_BM_WINDOW = WM_APP + 7, WM_BM_VIEW = WM_APP + 8, WM_BM_FRAME = WM_APP + 9,
     WM_BM_PREPARE = WM_APP + 10, WM_BM_DRAWN = WM_APP + 11;
 
 std::mutex g_lock;
 std::deque<std::string> g_events, g_sends;
 std::string g_error;
-std::wstring g_data, g_ui, g_title;
+std::wstring g_data, g_ui, g_title, g_caption;
 std::thread g_thread;
 std::atomic<bool> g_stop{false};
 std::atomic<int> g_hz{60};
@@ -360,6 +360,7 @@ LRESULT CALLBACK panel_proc(HWND h, UINT m, WPARAM w, LPARAM l) {
 LRESULT CALLBACK hidden_proc(HWND h, UINT m, WPARAM w, LPARAM l) {
     switch (m) {
         case WM_BM_FULL: set_full(w != 0, (int)l); return 0;
+        case WM_BM_TITLE: { std::wstring t; { std::lock_guard<std::mutex> g(g_lock); t = g_caption; } SetWindowTextW(g_win, t.c_str()); return 0; }
         case WM_BM_TOP: g_top = w != 0; SetWindowPos(g_win, g_top ? HWND_TOPMOST : HWND_NOTOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE); return 0;
         case WM_BM_PANEL:
             g_panel_wanted = w == 2 ? !g_panel_wanted : w != 0;
@@ -532,6 +533,10 @@ int32_t bm_host_poll(uint8_t *out, size_t cap) {
 }
 void bm_host_fullscreen(int32_t on, int32_t monitor) { PostMessageW(g_hidden, WM_BM_FULL, on, monitor); }
 void bm_host_topmost(int32_t on) { PostMessageW(g_hidden, WM_BM_TOP, on, 0); }
+void bm_host_title(const uint8_t *text, size_t len) {
+    { std::lock_guard<std::mutex> g(g_lock); g_caption = bm::wide(bm::str(text, len)); }
+    PostMessageW(g_hidden, WM_BM_TITLE, 0, 0);
+}
 int32_t bm_host_monitors(void) { return GetSystemMetrics(SM_CMONITORS); }
 int32_t bm_host_refresh(void) { return g_hz; }
 void bm_panel_show(int32_t on) { PostMessageW(g_hidden, WM_BM_PANEL, on, 0); }

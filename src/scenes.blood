@@ -7,7 +7,37 @@ namespace bloodmilk.scenes
 pub enum Kind { Scene, Layer, Event, Transition }
 
 @derive(std.Json)
-pub struct Param { pub name: str = "", pub value: f32 = 0.5 }
+pub struct Param {
+    pub name: str = ""
+    pub value: f32 = 0.5
+    pub low: f32 = 0.0
+    pub high: f32 = 1.0
+    /// Only whole numbers.
+    pub whole: bool = false
+    /// Names to pick from. The value is the place in this list.
+    pub options: Vec<str> = []
+}
+
+/// Reads "Speed 0.5", "Friends 3 from 1 to 7" or "Mouth: Smile, Fangs".
+fn param_of(v: str) -> Param {
+    let parts = v.split(":")
+    if parts.len() == 2 {
+        let options: Vec<str> = []
+        for o in parts[1].split(",") { if o.trim().len() > 0 { options.push(o.trim()) } }
+        if options.len() > 1 { return Param { name: parts[0].trim(), value: 0.0, high: (options.len() - 1).to_f32(), whole: true, options } }
+    }
+    let words = v.split(" ")
+    let n = words.len()
+    if n > 5 && words[n - 4] == "from" && words[n - 2] == "to" {
+        let low = std.num.parse_i32(words[n - 3]) ?? 0
+        let high = std.num.parse_i32(words[n - 1]) ?? 0
+        let value = std.num.parse_i32(words[n - 5]) ?? low
+        if low < high { return Param { name: v[0..(v.len() - words[n - 5].len() - words[n - 3].len() - words[n - 1].len() - 10)].trim(), value: std.f32.clamp(value.to_f32(), low.to_f32(), high.to_f32()), low: low.to_f32(), high: high.to_f32(), whole: true } }
+    }
+    let value: f32 = std.num.parse_f32(words[n - 1]) ?? -1.0
+    if value < 0.0 || n < 2 { return Param { name: v.clone() } }
+    Param { name: v[0..(v.len() - words[n - 1].len())].trim(), value: std.f32.min(value, 1.0) }
+}
 
 pub struct Scene {
     pub id: str
@@ -70,16 +100,7 @@ pub fn parse(id: str, path: str, user: bool, source: str) -> Scene {
             if v == "layer" { s.kind = .Layer }
             if v == "event" { s.kind = .Event }
         }
-        if after(line, "param") is .Some(v) && s.params.len() < 8 {
-            let words = v.split(" ")
-            let last = words[words.len() - 1].clone()
-            let value: f32 = std.num.parse_f32(last) ?? -1.0
-            if value >= 0.0 && words.len() > 1 {
-                s.params.push(Param { name: v[0..(v.len() - last.len())].trim(), value: std.f32.min(value, 1.0) })
-            } else {
-                s.params.push(Param { name: v.clone(), value: 0.5 })
-            }
-        }
+        if after(line, "param") is .Some(v) && s.params.len() < 8 { s.params.push(param_of(v)) }
     }
     s
 }
@@ -286,6 +307,15 @@ test "scene headers" {
     assert s.params.len() == 2 && s.params[0].name == "Fade out" && s.params[0].value == 0.25 && s.params[1].value == 0.5
     assert parse("y", "p", true, "vec4 warp(vec2 uv) {}").feedback
     assert parse("t", "p", true, "// name: T\nvec3 transition(vec2 uv, float t) {}").kind == .Transition
+}
+
+test "sliders with whole numbers and choices" {
+    let n = param_of("Number of friends 3 from 1 to 7")
+    assert n.name == "Number of friends" && n.value == 3.0 && n.low == 1.0 && n.high == 7.0 && n.whole
+    let c = param_of("Mouth: Smile, Little fangs , Cat")
+    assert c.name == "Mouth" && c.value == 0.0 && c.high == 2.0 && c.options.len() == 3 && c.options[1] == "Little fangs"
+    let p = param_of("Fade from left 0.25")
+    assert p.name == "Fade from left" && p.value == 0.25 && p.high == 1.0 && !p.whole
 }
 
 test "tags are read from the top of a scene" {
