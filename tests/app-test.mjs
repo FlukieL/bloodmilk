@@ -5,6 +5,7 @@ import { spawn } from 'node:child_process';
 import { mkdirSync, rmSync, writeFileSync, readFileSync, readdirSync, copyFileSync, existsSync, cpSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { inflateSync } from 'node:zlib';
 
 const root = resolve(import.meta.dirname, '..'), out = join(root, 'build/app-test'), data = join(out, 'data'), pics = join(out, 'pictures');
 rmSync(out, { recursive: true, force: true });
@@ -34,9 +35,25 @@ try {
   const saved = () => JSON.parse(readFileSync(join(data, 'settings.json'), 'utf8'));
   const set = code => js(`(() => { ${code}; send('settings', { settings: S }); draw(); })()`);
   const shot = async name => { const dir = join(data, 'screenshots'), had = existsSync(dir) ? readdirSync(dir) : []; await js(`send('screenshot')`); const f = await until(() => existsSync(dir) && readdirSync(dir).find(x => !had.includes(x))); await sleep(500); if (f) copyFileSync(join(dir, f), join(pics, name + '.png')); ok('screenshot ' + name, !!f); await sleep(700); };
+  // Pixels of one colour in a picture, to see that a card is really drawn. Reads our own 24-bit PNG files.
+  const count = (name, r, g, b) => {
+    const f = readFileSync(join(pics, name + '.png')), w = f.readUInt32BE(16), h = f.readUInt32BE(20), parts = [];
+    for (let i = 8; i < f.length; i += f.readUInt32BE(i) + 12) if (f.toString('latin1', i + 4, i + 8) === 'IDAT') parts.push(f.subarray(i + 8, i + 8 + f.readUInt32BE(i)));
+    const raw = inflateSync(Buffer.concat(parts)), row = w * 3; let found = 0, up = Buffer.alloc(row);
+    for (let y = 0; y < h; y++) {
+      const kind = raw[y * (row + 1)], line = raw.subarray(y * (row + 1) + 1, (y + 1) * (row + 1));
+      for (let x = 0; x < row; x++) { const a = x > 2 ? line[x - 3] : 0, u = up[x], c = x > 2 ? up[x - 3] : 0, p = a + u - c, pa = Math.abs(p - a), pb = Math.abs(p - u), pc = Math.abs(p - c);
+        line[x] += [0, a, u, (a + u) >> 1, pa <= pb && pa <= pc ? a : pb <= pc ? u : c][kind]; }
+      for (let x = 0; x < row; x += 3) if (Math.abs(line[x] - r) < 4 && Math.abs(line[x + 1] - g) < 4 && Math.abs(line[x + 2] - b) < 4) found++;
+      up = line;
+    }
+    return found;
+  };
+  const HEAD = [255, 107, 102], WORDS = [237, 224, 224]; // colours in bm_card_texture
   await cdp('Runtime.enable');
 
   ok('panel has the app state', await until(() => js('!!full && !!live.scene')));
+  await shot('welcome'); ok('the start says how to open the settings', count('welcome', ...WORDS) > 100, count('welcome', ...WORDS));
   ok('scenes listed', await js('full.scenes.length') >= 45, await js('full.scenes.length'));
   for (const t of await js('Object.keys(pages)')) { await js(`tab = '${t}'; draw()`); await sleep(150); await picture('panel-' + t); ok('tab ' + t, await js(`document.querySelectorAll('#page h2').length > 0`)); }
 
@@ -74,7 +91,9 @@ try {
   await js(`send('play', { id: 'spiral_galaxy' })`); await until(() => js(`live.scene === 'spiral_galaxy'`));
   await press('Down'); await press('Right'); await press('Right');
   ok('arrow keys move a slider', await until(() => js(`Math.abs((S.params.find(p => p.scene === 'spiral_galaxy') || { values: [] }).values[1] - .6) < .001`)));
-  await shot('slider-card'); await press('F1'); await sleep(300); await shot('help'); await press('F1');
+  await shot('slider-card'); ok('the slider message is visible', count('slider-card', ...WORDS) > 100, count('slider-card', ...WORDS));
+  await press('F1'); await sleep(300); await shot('help'); ok('F1 shows the hotkeys', count('help', ...HEAD) > 200, count('help', ...HEAD));
+  await press('F1'); await sleep(300); await shot('help-closed'); ok('F1 hides them again', count('help-closed', ...HEAD) < 50, count('help-closed', ...HEAD));
   await js(`tab = 'Keys'; draw(); document.querySelector('[data-action=next]').click()`);
   await cdp('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: 'p', code: 'KeyP', windowsVirtualKeyCode: 80, modifiers: 0 }); await cdp('Input.dispatchKeyEvent', { type: 'keyUp', key: 'p', code: 'KeyP', windowsVirtualKeyCode: 80 });
   ok('a hotkey can be changed, and a shared key moves', await until(() => js(`keyFor(full.actions.find(a => a.id === 'next')) === 'P' && keyFor(full.actions.find(a => a.id === 'auto')) === ''`)) && await until(() => saved().keys?.length === 2)); await picture('panel-keys-changed');
@@ -118,6 +137,9 @@ try {
   await set(`S.texts[0].font = 'No Such Font'`); ok('a missing font is explained', await js(`document.body.textContent.includes('This font is not installed')`));
   await set(`Object.assign(S.texts[0], { font: 'Georgia', scroll: 'left', repeat: true, scroll_speed: .3, size: .12, x: .5, y: .5 })`); await sleep(1500); await shot('marquee'); await picture('panel-marquee');
   ok('marquee settings show and are saved', await js(`document.body.textContent.includes('Repeat without a break')`) && await until(() => saved().texts[0].scroll === 'left'));
+
+  await set(`Object.assign(S.texts[0], { follow: 'scene', repeat: false })`); await sleep(1500); await shot('marquee-on-scene'); await picture('panel-marquee-shape');
+  ok('the marquee can follow the scene', await js(`document.body.textContent.includes('Loops along the shape') && !document.body.textContent.includes('Repeat along the line')`));
 
   // Colours that belong to the playlist.
   const scheme = () => js('live.theme');

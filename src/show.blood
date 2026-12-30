@@ -36,12 +36,12 @@ pub fn due(played: f32, seconds: f32, on_beat: bool, beat_now: bool) -> bool {
 
 /// Where copies of a scrolling text start along one axis, in pixels. `moved` counts
 /// screens travelled. Without `repeat` the next one waits until the last has left.
-pub fn marquee(moved: f32, size: f32, screen: f32, gap: f32, repeat: bool, back: bool) -> Vec<f32> {
+pub fn marquee(moved: f64, size: f32, screen: f32, gap: f32, repeat: bool, back: bool) -> Vec<f32> {
     let out: Vec<f32> = []
     let every = if repeat { size + gap * screen } else { size + screen }
     if every < 1.0 || screen < 1.0 { return out }
-    let turns = moved * screen / every
-    let at = (turns - std.f32.floor(turns)) * every
+    let turns = moved * (screen / every).to_f64()
+    let at = (turns - std.f64.floor(turns)).to_f32() * every
     // The first copy comes in from the edge.
     let x = if back { at - size } else { screen - at }
     while x > 0.0 { x -= every }
@@ -58,7 +58,7 @@ test "a marquee enters at the edge and never leaves a hole" {
     assert marquee(0.5, 200.0, 1000.0, 0.1, false, false) == [500.0]
     assert marquee(0.5, 200.0, 1000.0, 0.1, false, true) == [300.0]
     for i in 0..50 {
-        let v = marquee(i.to_f32() * 0.037, 200.0, 1000.0, 0.1, true, false)
+        let v = marquee(i.to_f64() * 0.037, 200.0, 1000.0, 0.1, true, false)
         assert v[0] <= 100.0 && v[v.len() - 1] + 300.0 >= 1000.0
         for k in 1..v.len() { assert std.f32.abs(v[k] - v[k - 1] - 300.0) < 0.1 }
     }

@@ -103,6 +103,12 @@ void paint_loading(HWND h, HDC dc) {
     DrawTextW(dc, g_title.c_str(), -1, &r, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
     SelectObject(dc, old);
     DeleteObject(f);
+    f = CreateFontW(-MulDiv(14, GetDpiForWindow(h), 96), 0, 0, 0, FW_NORMAL, 0, 0, 0, DEFAULT_CHARSET, 0, 0, CLEARTYPE_QUALITY, 0, L"Segoe UI");
+    SelectObject(dc, f);
+    r.top += MulDiv(64, GetDpiForWindow(h), 96);
+    DrawTextW(dc, L"Right-click to open the settings", -1, &r, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+    SelectObject(dc, old);
+    DeleteObject(f);
 }
 
 LRESULT CALLBACK main_proc(HWND h, UINT m, WPARAM w, LPARAM l) {

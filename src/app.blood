@@ -659,6 +659,15 @@ pub fn App.key(mut a: App, k: str, again: bool) needs { std.sys.Fs, bloodmilk.na
     a.perform(action)
 }
 
+/// Says how to find everything, at each start.
+pub fn App.welcome(mut a: App) {
+    let key = ""
+    for x in bloodmilk.keys.actions() { if x.id == "help" { key = bloodmilk.keys.key_for(a.set.keys, x) } }
+    a.hud = "Right-click to open the settings"
+    if !key.is_empty() { a.hud.push(", ${bloodmilk.keys.shown(key)} for all hotkeys") }
+    a.hud_left = 8.0
+}
+
 /// Does what src/keys.blood lists.
 pub fn App.perform(mut a: App, action: str) needs { std.sys.Fs, bloodmilk.native.Audio, bloodmilk.native.Gpu, bloodmilk.native.Host } {
     if action.starts_with("slider_") {
