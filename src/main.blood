@@ -141,7 +141,8 @@ fn bloodmilk.app.App.loop_until_quit(mut a: bloodmilk.app.App, args: bloodmilk.a
         // After a stall, carry on from here instead of jumping.
         let dt = std.f32.min((now - last).to_f32() / 1000000000.0, 0.1)
         last = now
-        if dt > 0.0 { a.fps = bloodmilk.analysis.ease(a.fps, 1.0 / dt, 2.0, dt) }
+        // Averages the time, not the rate: uneven frames would make the rate look too high.
+        if dt > 0.0 { a.fps = 1.0 / bloodmilk.analysis.ease(if a.fps > 0.0 { 1.0 / a.fps } else { dt }, dt, 2.0, dt) }
         total += dt
         a.poll(mut events)
         a.advance(dt)
@@ -205,9 +206,9 @@ fn bloodmilk.app.App.loop_until_quit(mut a: bloodmilk.app.App, args: bloodmilk.a
         }
 
         // Reflex paces frames itself. A minimised window idles at ten a second.
-        let fps: u64 = if ready == 0 { 10 } else { a.pace.to_u64() }
-        if fps > 0 && (ready == 0 || !a.reflex) {
-            next += 1000000000 / fps
+        let gap: u64 = if ready == 0 { 100000000 } else { a.gap }
+        if gap > 0 && (ready == 0 || !a.reflex) {
+            next += gap
             let t = std.sys.Clock.now()
             if next > t + 200000 { std.sys.Clock.sleep(std.time.nanos(next - t)) } else if t > next + 100000000 { next = t }
         }

@@ -49,13 +49,35 @@ std::vector<HMONITOR> monitors() {
     return m;
 }
 
+// The exact rate, such as 119.88 Hz. The ordinary call only knows whole numbers.
+int exact_refresh(const wchar_t *device) {
+    UINT32 np = 0, nm = 0;
+    if (GetDisplayConfigBufferSizes(QDC_ONLY_ACTIVE_PATHS, &np, &nm) != ERROR_SUCCESS) return 0;
+    std::vector<DISPLAYCONFIG_PATH_INFO> paths(np);
+    std::vector<DISPLAYCONFIG_MODE_INFO> modes(nm);
+    if (QueryDisplayConfig(QDC_ONLY_ACTIVE_PATHS, &np, paths.data(), &nm, modes.data(), nullptr) != ERROR_SUCCESS) return 0;
+    for (UINT32 i = 0; i < np; i++) {
+        DISPLAYCONFIG_SOURCE_DEVICE_NAME n{};
+        n.header = {DISPLAYCONFIG_DEVICE_INFO_GET_SOURCE_NAME, sizeof n, paths[i].sourceInfo.adapterId, paths[i].sourceInfo.id};
+        const DISPLAYCONFIG_RATIONAL r = paths[i].targetInfo.refreshRate;
+        if (DisplayConfigGetDeviceInfo(&n.header) == ERROR_SUCCESS && !wcscmp(n.viewGdiDeviceName, device) && r.Denominator) return (int)(1000ull * r.Numerator / r.Denominator);
+    }
+    return 0;
+}
+
 void read_refresh() {
+    static std::wstring was;
     MONITORINFOEXW mi{};
     mi.cbSize = sizeof mi;
     DEVMODEW dm{};
     dm.dmSize = sizeof dm;
-    if (GetMonitorInfoW(MonitorFromWindow(g_win, MONITOR_DEFAULTTONEAREST), &mi) && EnumDisplaySettingsW(mi.szDevice, ENUM_CURRENT_SETTINGS, &dm) && dm.dmDisplayFrequency > 1)
-        g_hz = (int)dm.dmDisplayFrequency;
+    if (GetMonitorInfoW(MonitorFromWindow(g_win, MONITOR_DEFAULTTONEAREST), &mi) && EnumDisplaySettingsW(mi.szDevice, ENUM_CURRENT_SETTINGS, &dm) && dm.dmDisplayFrequency > 1) {
+        const std::wstring now = mi.szDevice + std::to_wstring(dm.dmDisplayFrequency);
+        if (now == was) return;
+        was = now;
+        const int whole = (int)dm.dmDisplayFrequency * 1000, exact = exact_refresh(mi.szDevice);
+        g_hz = std::abs(exact - whole) <= 1000 ? exact : whole;
+    }
 }
 
 void set_full(bool on, int monitor) {

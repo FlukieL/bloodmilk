@@ -65,7 +65,7 @@ int32_t bm_host_poll(uint8_t *out, size_t cap);
 void bm_host_fullscreen(int32_t on, int32_t monitor); // monitor -1 = current
 void bm_host_topmost(int32_t on);
 int32_t bm_host_monitors(void);
-int32_t bm_host_refresh(void); // Hz of the display the window is on
+int32_t bm_host_refresh(void); // of the display the window is on, in thousandths of a Hz
 void bm_panel_show(int32_t on);
 // Where the controls open, in screen pixels. width 0 = centred, 70% of the screen.
 // Moves come back from bm_host_poll as 'W' and "x y width height maximized".

@@ -95,7 +95,8 @@ pub struct App {
     pub loud_left: f32 = 0.0
     pub layer_shown: f32 = 0.0
     /// The frame limit in force, 0 = none.
-    pub pace: i32 = 0
+    /// Nanoseconds between frames, 0 = no limit.
+    pub gap: u64 = 0
     pub driver_limit: i32 = 0
     pub fonts: Vec<str> = []
 }
@@ -173,21 +174,34 @@ pub fn App.apply(mut a: App, move next: bloodmilk.config.Settings, first: bool) 
     if switched && !a.cast.is_empty() && !a.lib.pool(list.scenes, list.tags).contains(a.showing()) { a.step(1) }
 }
 
-/// The frame limit to hold. VSync stops waiting while the window is covered, so
-/// it gets a limit too, a little above the display so the two never fight.
-fn wanted_pace(p: bloodmilk.config.Perf) -> i32 needs { bloodmilk.native.Host } {
-    if p.fps >= 0 { p.fps } else if p.vsync { bloodmilk.native.Host.refresh() * 41 / 40 + 1 } else { bloodmilk.native.Host.refresh() }
+/// The display's rate in whole Hz.
+fn hertz() -> i32 needs { bloodmilk.native.Host } { (bloodmilk.native.Host.refresh() + 500) / 1000 }
+
+/// Nanoseconds between frames, 0 = no limit. VSync stops waiting while the
+/// window is covered, so it gets a limit too: the display's own rate, a hair
+/// faster so the two never fight.
+fn wanted_gap(p: bloodmilk.config.Perf) -> u64 needs { bloodmilk.native.Host } { gap_for(p.fps, p.vsync, bloodmilk.native.Host.refresh()) }
+
+fn gap_for(fps: i32, vsync: bool, display: i32) -> u64 {
+    if fps == 0 { return 0 }
+    if fps > 0 { return 1000000000 / fps.to_u64() }
+    let gap: u64 = 1000000000000 / std.num.max(display, 1000).to_u64()
+    if vsync { gap - gap / 2000 } else { gap }
+}
+
+test "matching the display holds its own rate" {
+    assert gap_for(-1, false, 120000) == 8333333 && gap_for(-1, true, 120000) == 8329167
+    assert gap_for(-1, false, 119880) == 8341675 && gap_for(60, true, 120000) == 16666666 && gap_for(0, true, 120000) == 0
 }
 
 priv fn App.set_pace(mut a: App) needs { bloodmilk.native.Gpu, bloodmilk.native.Host } {
-    a.pace = wanted_pace(a.set.perf)
-    let gap: u32 = if a.pace > 0 { 1000000 / a.pace.to_u32() } else { 0 }
-    a.reflex = bloodmilk.native.Gpu.set_reflex(flag(a.set.perf.nvidia), gap) == 1
+    a.gap = wanted_gap(a.set.perf)
+    a.reflex = bloodmilk.native.Gpu.set_reflex(flag(a.set.perf.nvidia), (a.gap / 1000).to_u32()) == 1
 }
 
 /// Follows the window to a display with another rate.
 pub fn App.keep_pace(mut a: App) needs { bloodmilk.native.Gpu, bloodmilk.native.Host } {
-    if wanted_pace(a.set.perf) != a.pace { a.set_pace() }
+    if wanted_gap(a.set.perf) != a.gap { a.set_pace() }
 }
 
 pub fn web_address(url: str) -> bool {
@@ -318,7 +332,7 @@ pub fn App.send_full(mut a: App) needs { bloodmilk.native.Audio, bloodmilk.nativ
     let l = bloodmilk.native.Gpu.adapters(mut b)
     let adapters = bloodmilk.native.text_of(b, l).lines()
     bloodmilk.native.Host.send(std.json.encode(bloodmilk.panel.Full {
-        version: bloodmilk.version.CURRENT.clone(), portable: a.portable, gpu, adapters, reflex: a.reflex, monitors: bloodmilk.native.Host.monitors(), refresh: bloodmilk.native.Host.refresh(),
+        version: bloodmilk.version.CURRENT.clone(), portable: a.portable, gpu, adapters, reflex: a.reflex, monitors: bloodmilk.native.Host.monitors(), refresh: hertz(),
         driver_limit: a.driver_limit, actions: bloodmilk.keys.actions(), home: bloodmilk.version.HOME.clone(),
         updatable: a.updatable, settings: a.set.clone(), scenes, devices, fonts: a.fonts.clone(), themes: bloodmilk.theme.builtin(),
     }))
@@ -518,7 +532,7 @@ pub fn App.draw(mut a: App, w: i32, h: i32, dt: f32) needs { bloodmilk.native.Gp
 /// Lowers the render size when the graphics card cannot keep up.
 pub fn App.adapt(mut a: App) needs { bloodmilk.native.Gpu, bloodmilk.native.Host } {
     if !a.set.perf.adaptive { return }
-    let budget: f32 = 1000.0 / (if a.set.perf.fps > 0 { a.set.perf.fps } else if a.set.perf.fps < 0 { bloodmilk.native.Host.refresh() } else { 60 }).to_f32()
+    let budget: f32 = 1000.0 / (if a.set.perf.fps > 0 { a.set.perf.fps } else if a.set.perf.fps < 0 { hertz() } else { 60 }).to_f32()
     let ms = bloodmilk.native.Gpu.ms()
     a.gpu_slow = if ms > budget * 0.85 { a.gpu_slow + 1 } else { 0 }
     a.gpu_easy = if ms < budget * 0.5 { a.gpu_easy + 1 } else { 0 }

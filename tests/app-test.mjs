@@ -242,7 +242,7 @@ try {
   await js(`tab = 'Events'; openCards.add('e0'); draw()`); await sleep(200); await picture('panel-events-open');
   ok('no script errors in the panel', errors.length === 0, errors.join('\n'));
   const rate = Math.min(await js('full.refresh'), await js('full.driver_limit') || 1e4);
-  ok('frame rate', await js('live.fps') > .8 * rate && await js('live.fps') < 1.1 * rate, Math.round(await js('live.fps')) + ' fps');
+  await sleep(3000); const fps = await js('live.fps'); ok('the frame rate is the display\'s own', fps > .97 * rate && fps < 1.005 * rate, fps.toFixed(2) + ' of ' + rate);
 } catch (e) { ok('run', false, e.stack); }
 ok('app still running', exited === null);
 app.kill();
