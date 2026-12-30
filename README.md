@@ -18,6 +18,8 @@ A music visualizer for Windows in the spirit of Milkdrop. It listens to whatever
 
 You need 64-bit Windows 10 (2004) or later and a graphics card with Vulkan 1.3.
 
+**There are no downloads yet.** For now, [build it yourself](#build). Releases will have these files:
+
 | Download | |
 | --- | --- |
 | `Bloodmilk-…-setup.exe` | Installs for your user. No administrator needed. |
