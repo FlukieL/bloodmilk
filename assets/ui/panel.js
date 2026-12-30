@@ -497,23 +497,31 @@ function paint() {
 }
 system.addEventListener('change', paint);
 
-// ---- Play and pause. Blood and milk splash out on play and are drawn back in on pause ----
+// ---- Play, pause, back and next. All of it stays inside the buttons, so the window's edge cuts nothing off ----
 let going = null;
 function showAuto() {
   if (going === S.auto) return;
   const b = $('auto'), first = going === null; going = S.auto;
-  b.classList.toggle('going', going); b.lastChild.textContent = going ? 'Pause' : 'Play'; b.title = going ? 'Stay on this scene' : 'Change scenes by themselves';
+  b.classList.toggle('going', going); b.querySelector('span').textContent = going ? 'Pause' : 'Play'; b.title = going ? 'Stay on this scene' : 'Change scenes by themselves';
   if (first || calm.matches) return;
-  b.animate((going ? [1, .88, 1.1, 1] : [1, 1.08, .92, 1]).map(s => ({ transform: `scale(${s})` })), { duration: 420, easing: 'ease-out' });
-  const r = b.getBoundingClientRect(), n = 18;
-  for (let i = 0; i < n; i++) {
-    const a = (i + Math.random() * .6) / n * Math.PI * 2, far = 26 + Math.random() * 34, size = 4 + Math.random() * 7, x = r.left + r.width / 2, y = r.top + r.height / 2;
-    const d = el('span', { className: 'splash' }); Object.assign(d.style, { left: x - size / 2 + 'px', top: y - size / 2 + 'px', width: size + 'px', height: size + 'px', background: i % 2 ? '#fff4e6' : '#e02748' });
-    const near = `translate(${Math.cos(a) * r.width * .45}px, ${Math.sin(a) * r.height * .45}px)`, out = `translate(${Math.cos(a) * (r.width * .45 + far)}px, ${Math.sin(a) * (r.height * .45 + far)}px)`;
-    const steps = [{ transform: near + ' scale(1)', opacity: 1 }, { transform: out + ' scale(.9)', opacity: 1, offset: .6 }, { transform: out + ' translateY(16px) scale(.2)', opacity: 0 }];
-    document.body.append(d);
-    d.animate(going ? steps : [{ transform: out + ' scale(.2)', opacity: 0 }, { transform: out + ' scale(.9)', opacity: 1, offset: .35 }, { transform: near + ' scale(.5)', opacity: 1, offset: .95 }, { transform: near + ' scale(0)', opacity: 0 }], { duration: going ? 700 : 520, easing: going ? 'cubic-bezier(.1, .7, .4, 1)' : 'ease-in' }).onfinish = () => d.remove();
-  }
+  const turn = going ? 1 : -1;
+  press(b);
+  b.querySelector('svg').animate([{ transform: `rotate(${-180 * turn}deg) scale(.2)` }, { transform: `rotate(${14 * turn}deg) scale(1.45)`, offset: .55 }, { transform: 'none' }], { duration: 520, easing: 'ease-out' });
+  b.querySelector('span:last-child').animate([{ transform: `translateY(${22 * turn}px)`, opacity: 0 }, { transform: `translateY(${-3 * turn}px)`, opacity: 1, offset: .7 }, { transform: 'none' }], { duration: 420, easing: 'ease-out' });
+}
+// Milk spreads through a button from its icon.
+function press(b) {
+  const icon = b.querySelector('svg'), ripple = el('i', { className: 'ripple' });
+  ripple.style.left = icon.getBoundingClientRect().left - b.getBoundingClientRect().left + 7 + 'px';
+  b.prepend(ripple);
+  ripple.animate([{ transform: 'scale(0)', opacity: .55 }, { transform: 'scale(1)', opacity: .35, offset: .5 }, { transform: 'scale(1)', opacity: 0 }], { duration: 600, easing: 'ease-out' }).onfinish = () => ripple.remove();
+  b.animate([{ transform: 'none' }, { transform: 'scale(.93)', offset: .25 }, { transform: 'scale(1.03)', offset: .65 }, { transform: 'none' }], { duration: 380, easing: 'ease-out' });
+}
+// The arrow flies out of the button and comes back in from the other side.
+function fly(b, way) {
+  if (calm.matches) return;
+  press(b);
+  b.querySelector('svg').animate([{ transform: 'none', opacity: 1 }, { transform: `translateX(${26 * way}px)`, opacity: 0, offset: .4 }, { transform: `translateX(${-26 * way}px)`, opacity: 0, offset: .41 }, { transform: `translateX(${4 * way}px)`, opacity: 1, offset: .8 }, { transform: 'none', opacity: 1 }], { duration: 480, easing: 'ease-in-out' });
 }
 let toastTimer;
 function toast(t) { $('toast').textContent = t; $('toast').classList.add('show'); clearTimeout(toastTimer); toastTimer = setTimeout(() => $('toast').classList.remove('show'), 4500); }
@@ -536,7 +544,7 @@ function receive(m) {
     if (moved && tab === 'Scenes' && !drag && document.activeElement.id !== 'draft-name') draw();
   }
 }
-for (const b of document.querySelectorAll('[data-cmd]')) b.onclick = () => send(b.dataset.cmd);
+for (const b of document.querySelectorAll('[data-cmd]')) b.onclick = () => { send(b.dataset.cmd); fly(b, b.dataset.cmd === 'next' ? 1 : -1); };
 for (const b of document.querySelectorAll('[data-window]')) b.onclick = () => send('window', { id: b.dataset.window });
 const sized = () => { /* the outer size is late here */ const k = S ? S.ui.size : 1, big = innerWidth * k >= screen.availWidth - 2 && innerHeight * k >= screen.availHeight - 3; document.body.classList.toggle('big', big); $('maximize').setAttribute('aria-label', big ? 'Restore' : 'Maximize'); if (tabs) moveHere(); };
 let settle; addEventListener('resize', () => { sized(); clearTimeout(settle); settle = setTimeout(sized, 250); }); sized();
