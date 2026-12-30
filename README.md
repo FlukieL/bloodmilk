@@ -1,0 +1,66 @@
+# Bloodmilk
+
+A music visualizer for Windows in the spirit of Milkdrop. It listens to whatever your PC is playing and draws it with Vulkan. Written in [Blood](https://blood-lang.org/).
+
+![Every scene, layer, event and transition in Bloodmilk](docs/preview.jpg)
+
+**This is 0.1 alpha.** Expect rough edges.
+
+- 12 scenes, 3 overlay layers, 4 event effects and 10 transitions. Each is [one text file](docs/SCENES.md) you can edit live and share.
+- Reacts to any output or input device, with beat detection. A second layer can react to its own input, such as a microphone.
+- Colour schemes that apply to every scene, plus your own.
+- Text and logos, and web pages as overlays, with transparent pages or a colour, dark or light key.
+- Playlists with shuffle, timing and changes on the beat.
+- Events by date, by time or by key: New Year fireworks with a countdown, birthdays, snow, hearts.
+- Frame rate, render size, automatic quality, sharpening, and NVIDIA Reflex where the card has it.
+
+## Install
+
+You need 64-bit Windows 10 (2004) or later and a graphics card with Vulkan 1.3.
+
+| Download | |
+| --- | --- |
+| `Bloodmilk-…-setup.exe` | Installs for your user. No administrator needed. |
+| `Bloodmilk-…-portable.zip` | Unzip anywhere you can write. Settings stay in its `data` folder. |
+
+The files are not code-signed yet, so Windows SmartScreen may warn about them. Both versions can update themselves from this repository's releases, and check each download against the SHA-256 GitHub publishes for it.
+
+## Use
+
+Play some music. The controls open on the first start, and with **F1** or a right-click after that.
+
+| Key | |
+| --- | --- |
+| F1, Tab | Controls |
+| F11, double-click | Full screen |
+| Space or Right, Left | Next scene, previous scene |
+| L | Automatic changes on or off |
+| T, B | Hide or show text, browser overlays |
+| 1 to 9, 0 | Start an event, stop it |
+| F12 | Screenshot |
+
+For streaming, capture the Bloodmilk window in OBS with Window Capture or Game Capture.
+
+Settings, your scenes and screenshots are in `%APPDATA%\Bloodmilk`. Uninstalling leaves that folder.
+
+**Privacy:** sound is analysed in memory and never recorded or sent. The only connection Bloodmilk makes itself is the update check to GitHub, which you can turn off under About. Browser overlays load the pages you add.
+
+## Build
+
+You need Windows, PowerShell 7 and Visual Studio 2019 or 2022 Build Tools with the C++ workload and a Windows SDK.
+
+```powershell
+.\tools\setup.ps1      # downloads the pinned tools into .tools, about 1 GB
+.\tools\build.ps1      # builds build\app\Bloodmilk.exe
+.\tools\test.ps1       # runs every test
+.\tools\package.ps1    # makes the installer and the zip in dist
+.\tests\update-test.ps1 # tests self-update with the files in dist
+```
+
+[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) explains the code. [CLAUDE.md](CLAUDE.md) has the short rules for AI coding tools.
+
+macOS, Linux and Android are not supported. Audio capture, windows, text and browser overlays use Windows interfaces, so each would need its own native layer.
+
+## Licence
+
+[MIT](LICENSE). Shipped third-party parts are listed in `packaging/licenses`.

@@ -1,0 +1,4 @@
+vcruntime140.dll, vcruntime140_1.dll and msvcp140.dll are the unmodified Microsoft
+Visual C++ runtime, copyright Microsoft Corporation. They are redistributed under
+the Microsoft Visual Studio license terms for distributable code:
+https://visualstudio.microsoft.com/license-terms/

@@ -1,0 +1,46 @@
+namespace bloodmilk.update
+
+// Self-update from GitHub releases. Files must match the SHA-256 that GitHub
+// reports for the release asset, or they are not used.
+
+@derive(std.Json)
+pub struct Asset { pub name: str = "", pub browser_download_url: str = "", pub digest: Option<str> = .None }
+
+@derive(std.Json)
+pub struct Release { pub tag_name: str = "", pub draft: bool = false, pub body: Option<str> = .None, pub assets: Vec<Asset> = [] }
+
+@derive(std.Json)
+pub struct Offer { pub version: str = "", pub notes: str = "", pub file: str = "", pub url: str = "", pub sha256: str = "" }
+
+fn wanted(name: str, portable: bool) -> bool {
+    if portable { name.ends_with("-portable.zip") } else { name.ends_with("-setup.exe") }
+}
+
+/// The newest release above `current` that has the right download.
+pub fn choose(json: str, current: str, portable: bool) -> Option<Offer> {
+    let all = std.json.decode<Vec<Release>>(json) catch { _ => { return .None } }
+    let best: Option<Offer> = .None
+    let top = current.clone()
+    for r in all {
+        if r.draft || !bloodmilk.version.newer(r.tag_name, top) { continue }
+        for a in r.assets {
+            let digest = a.digest ?? ""
+            let safe_name = !a.name.contains("/") && !a.name.contains("\\") && !a.name.contains("\"") && !a.name.contains("..")
+            if wanted(a.name, portable) && safe_name && digest.starts_with("sha256:") && a.browser_download_url.starts_with("https://github.com/") {
+                top = r.tag_name.clone()
+                let notes = match r.body { .Some(b) => b.clone(), .None => "" }
+                best = .Some(Offer { version: r.tag_name.clone(), notes, file: a.name.clone(), url: a.browser_download_url.clone(), sha256: digest[7..].clone() })
+            }
+        }
+    }
+    best
+}
+
+test "picks the newest matching release" {
+    let j = "[{\"tag_name\":\"v0.1.1\",\"body\":null,\"assets\":[{\"name\":\"Bloodmilk-0.1.1-setup.exe\",\"browser_download_url\":\"https://github.com/a/b/x\",\"digest\":\"sha256:aa\"},{\"name\":\"Bloodmilk-0.1.1-portable.zip\",\"browser_download_url\":\"https://github.com/a/b/z\",\"digest\":\"sha256:bb\"}]},{\"tag_name\":\"v0.2.0\",\"draft\":true,\"assets\":[]},{\"tag_name\":\"v0.3.0\",\"assets\":[{\"name\":\"Bloodmilk-0.3.0-setup.exe\",\"browser_download_url\":\"https://evil.example/x\",\"digest\":\"sha256:cc\"}]}]"
+    let a = choose(j, "0.1.0", false) ?? Offer {}
+    assert a.version == "v0.1.1" && a.sha256 == "aa"
+    let b = choose(j, "0.1.0", true) ?? Offer {}
+    assert b.sha256 == "bb" && b.url.ends_with("z")
+    assert choose(j, "0.1.1", false) is .None && choose("{", "0.1.0", false) is .None
+}

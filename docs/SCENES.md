@@ -1,0 +1,106 @@
+# Making scenes and transitions
+
+A scene, layer, event effect or transition is one `.glsl` text file. Sharing one means sending that file.
+
+**To add one**, drop it on the picture window, or put it in the folder that **Scenes > Open scenes folder** (or **Open transitions folder**) shows. It appears at once. Saving the file updates it live. If it has a mistake, the last good version keeps playing and the control panel shows the error with its line number.
+
+A file of yours with the same name as a built-in one replaces it. Delete yours and restart to get the built-in one back.
+
+Shader files run on the graphics card only. They cannot read files or use the network, but a very heavy one can make the PC stutter.
+
+## The header
+
+The file starts with comment lines, with no blank line between them:
+
+```glsl
+// name: Neon Highway
+// author: Your name
+// kind: scene
+// param: Speed 0.5
+// param: Hill height 0.6
+```
+
+| Line | Meaning |
+| --- | --- |
+| `name` | Shown in the control panel. |
+| `author` | Shown under the name. |
+| `kind` | `scene` (the default), `layer` (drawn on top, driven by the second audio input) or `event` (drawn on top while an event runs). Transitions need no `kind`. |
+| `param` | A slider: its name, then its starting value from 0 to 1. Up to 8. Read the first with `param(0)`. |
+
+## A transition
+
+Define one function. `t` runs from 0 to 1.
+
+```glsl
+// name: Soft Wipe
+// author: You
+// param: Softness 0.3
+vec3 transition(vec2 uv, float t) {
+    float soft = 0.01 + param(0) * 0.5;
+    float k = smoothstep(uv.x - soft, uv.x, t * (1.0 + soft));
+    return mix(from(uv), to(uv), k);
+}
+```
+
+`from(uv)` is the outgoing picture and `to(uv)` the incoming one. Bloodmilk shows exactly `from` at 0 and `to` at 1, so a transition cannot leave a jump behind. The length is the user's setting.
+
+## A scene
+
+`comp` returns the final colour of each pixel.
+
+```glsl
+// name: Pulse Ring
+// author: You
+// param: Thickness 0.3
+vec4 comp(vec2 uv) {
+    vec2 p = centre(uv);
+    float d = length(p) - 0.4 - 0.2 * BASS;
+    return vec4(pal(TIME * 0.05) * line(d, 0.01 + 0.05 * param(0)) * (1.0 + BEAT), 1.0);
+}
+```
+
+For Milkdrop-style trails, also define `warp`. Its result is kept and handed back on the next frame through `prev(uv)`, in `warp` and in `comp`:
+
+```glsl
+vec4 warp(vec2 uv) {
+    vec2 p = rot(0.01) * centre(uv) * 0.99;          // turn and zoom the last frame
+    vec3 c = prev(uncentre(p)).rgb * pow(0.2, DT);  // and fade it
+    float x = centre(uv).x / ASPECT * 0.5 + 0.5;
+    c += pal(x) * line(centre(uv).y - wave(x) * 0.5, 0.004);
+    return vec4(c, 1.0);
+}
+vec4 comp(vec2 uv) { return vec4(prev(uv).rgb, 1.0); }
+```
+
+Layers and events return alpha: 0 shows the scene below, 1 covers it.
+
+## What you can use
+
+`uv` is 0 to 1 from the top left. Colours are linear light and may go above 1, which glows.
+
+| Name | Value |
+| --- | --- |
+| `BASS` `MID` `TREBLE` `VOLUME` | Loudness now, about 0 to 1. Levels adapt to the volume of the music. |
+| `u_slow.x` `.y` `.z` `.w` | The same four, smoothed over about a second. |
+| `BEAT` | Jumps to 1 on a beat, then falls to 0. |
+| `BEATS` | Number of beats so far. |
+| `spectrum(x)` | Loudness at a pitch, x from 0 (low) to 1 (high). |
+| `wave(x)` | The sound wave, -1 to 1. |
+| `TIME` `DT` | Seconds, and seconds since the last frame. |
+| `AGE` | Seconds since this scene started. |
+| `PROGRESS` | 0 to 1 through a transition or event. |
+| `SEED` | A random number, new each time the scene starts. |
+| `ASPECT` | Width divided by height. |
+| `param(i)` | Slider `i`, 0 to 1. |
+| `pal(x)` | The user's colour scheme, repeating every 1.0. Use it for all colour, so the scene follows the scheme. |
+| `prev(uv)` | The last frame of `warp`. |
+| `centre(uv)` `uncentre(p)` | To and from centred coordinates: y from -1 (bottom) to 1 (top), x scaled so circles are round. |
+| `rot(a)` `hash(x)` `hash2(p)` `noise(p)` `fbm(p)` `luma(c)` `line(d, w)` | Rotation matrix, random values, smooth noise, layered noise, brightness, a soft glow around distance `d`. |
+
+They are defined in [`common.glsl`](../assets/shaders/common.glsl). The rest of the language is GLSL 4.60.
+
+## Tips
+
+- Multiply movement and fading by time, not by frame, or the scene changes with the frame rate. That is why the example fades with `pow(0.2, DT)` and not a fixed `0.97`.
+- Keep `pal`-driven parts dark in places. A picture with no black has no contrast on a beat.
+- Test one file with `Bloodmilk.exe --scene pulse_ring --demo` or `Bloodmilk.exe --transition soft_wipe --demo`, using the file name without `.glsl`. `--demo` plays a built-in 120 bpm beat.

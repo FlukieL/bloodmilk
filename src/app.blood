@@ -1,0 +1,621 @@
+namespace bloodmilk.app
+
+// The running program: input, playlist, events, and what each frame shows.
+
+pub struct Args {
+    pub data: str = ""
+    pub scene: str = ""
+    pub transition: str = ""
+    pub event: str = ""
+    pub shot: str = ""
+    pub seconds: f32 = 0.0
+    pub check: bool = false
+    /// Open the controls at the start.
+    pub panel: bool = false
+    /// Install this portable zip and restart. For testing updates.
+    pub update: str = ""
+    pub demo: bool = false
+    pub tour: str = ""
+}
+
+pub struct App {
+    pub set: bloodmilk.config.Settings
+    pub lib: bloodmilk.scenes.Library
+    pub stage: bloodmilk.gfx.Stage
+    pub main: bloodmilk.analysis.Analyzer
+    pub side: bloodmilk.analysis.Analyzer
+    pub samples: Vec<f32>
+    /// One actor, or two while a transition runs: outgoing then incoming.
+    pub cast: Vec<bloodmilk.gfx.Actor>
+    pub layer: Vec<bloodmilk.gfx.Actor>
+    pub effect: Vec<bloodmilk.gfx.Actor>
+    pub transition: str = ""
+    pub moved: f32 = 0.0
+    pub played: f32 = 0.0
+    pub history: Vec<str> = []
+    pub palette: Vec<f32>
+    pub rng: std.rand.Rng
+    pub time: f64 = 0.0
+    /// An event started by hand: index and seconds since it began.
+    pub manual: i64 = -1
+    pub manual_age: f32 = 0.0
+    /// A scheduled event the user stopped, skipped until it is over.
+    pub stopped: str = ""
+    pub event_name: str = ""
+    pub event_text: str = ""
+    pub event_theme: str = ""
+    pub count: i64 = 0
+    pub upcoming: str = ""
+    pub upcoming_in: i64 = 0
+    pub fullscreen: bool = false
+    pub scale: f32 = 1.0
+    pub gpu_slow: i32 = 0
+    pub gpu_easy: i32 = 0
+    pub fps: f32 = 0.0
+    pub panel: bool = false
+    pub reflex: bool = false
+    pub quit: bool = false
+    pub dirty: f32 = 0.0
+    pub portable: bool
+    pub offer: Option<bloodmilk.update.Offer> = .None
+    pub hide_text: bool = false
+    pub hide_browsers: bool = false
+    /// Play the built-in test track instead of listening.
+    pub demo: bool = false
+}
+
+fn note(text: str) needs { bloodmilk.native.Host } {
+    bloodmilk.native.Host.send(std.json.encode(bloodmilk.panel.Note { text: text.clone() }))
+}
+
+fn update_note(state: str, offer: Option<bloodmilk.update.Offer>) needs { bloodmilk.native.Host } {
+    bloodmilk.native.Host.send(std.json.encode(bloodmilk.panel.UpdateNote { state: state.clone(), offer: offer.clone() }))
+}
+
+fn flag(b: bool) -> i32 { if b { 1 } else { 0 } }
+
+pub fn App.params_for(a: App, id: str) -> Vec<f32> {
+    for p in a.set.params { if p.scene == id { return p.values.clone() } }
+    let out: Vec<f32> = []
+    if a.lib.index(id) is .Some(i) { for p in a.lib.scenes[i].params { out.push(p.value) } }
+    out
+}
+
+/// Settings are written a moment after the last change.
+pub fn App.touch(mut a: App) { a.dirty = 0.6 }
+
+pub fn App.save(mut a: App) needs { std.sys.Fs, bloodmilk.native.Host } {
+    a.dirty = 0.0
+    let text = std.json.format_pretty(std.json.encode(a.set)) ?? std.json.encode(a.set)
+    std.sys.Fs.write_atomic("${a.lib.data}/settings.json", text) catch { _ => { note("Your settings could not be saved.") } }
+}
+
+fn listen(slot: i32, s: bloodmilk.config.Source) needs { bloodmilk.native.Audio } {
+    if s.on { let _ = bloodmilk.native.Audio.open(slot, s.kind, s.id) } else { bloodmilk.native.Audio.close(slot) }
+}
+
+fn page(b: bloodmilk.config.Browser) -> str { "${b.on}|${b.url}|${b.width}|${b.height}|${b.fps}|${b.muted}" }
+
+/// Adopts new settings and restarts only what they touch.
+pub fn App.apply(mut a: App, move next: bloodmilk.config.Settings, first: bool) needs { bloodmilk.native.Audio, bloodmilk.native.Gpu, bloodmilk.native.Host } {
+    next.tidy()
+    if first || next.audio.main != a.set.audio.main { listen(0, next.audio.main) }
+    if first || next.audio.layer != a.set.audio.layer { listen(1, next.audio.layer) }
+    if first || next.output.topmost != a.set.output.topmost { bloodmilk.native.Host.topmost(flag(next.output.topmost)) }
+    if next.output.fullscreen != a.fullscreen || (a.fullscreen && next.output.monitor != a.set.output.monitor) {
+        a.fullscreen = next.output.fullscreen
+        bloodmilk.native.Host.fullscreen(flag(a.fullscreen), next.output.monitor)
+    }
+    let _ = bloodmilk.native.Gpu.set_vsync(flag(next.perf.vsync))
+    let gap: u32 = if next.perf.fps > 0 { 1000000 / next.perf.fps.to_u32() } else { 0 }
+    a.reflex = bloodmilk.native.Gpu.set_reflex(flag(next.perf.nvidia), gap) == 1
+    if first || next.perf.scale != a.set.perf.scale || !next.perf.adaptive { a.scale = next.perf.scale }
+    for i in 0..8 {
+        let now = if i < next.browsers.len() { page(next.browsers[i]) } else { "" }
+        let was = if !first && i < a.set.browsers.len() { page(a.set.browsers[i]) } else { "" }
+        if now == was { continue }
+        if i < next.browsers.len() && next.browsers[i].on && web_address(next.browsers[i].url) {
+            let b = next.browsers[i].clone()
+            let _ = bloodmilk.native.Host.browser_open(i.to_i32(), b.url, b.width, b.height, b.fps, flag(b.muted))
+        } else if was != "" {
+            bloodmilk.native.Host.browser_close(i.to_i32())
+        }
+    }
+    a.set = move next
+}
+
+pub fn web_address(url: str) -> bool {
+    url.starts_with("https://") || url.starts_with("http://") || url.starts_with("file:///")
+}
+
+/// Brings a scene on. `instant` skips the transition.
+pub fn App.go(mut a: App, id: str, instant: bool) needs { bloodmilk.native.Gpu } {
+    let .Some(i) = a.lib.index(id) else { return }
+    if !a.lib.playable(i, .Scene) { return }
+    if a.cast.len() > 1 { a.settle() }
+    let next = bloodmilk.gfx.Actor.new(id, 0, 0.0, mut a.rng)
+    if a.cast.is_empty() {
+        a.cast.push(move next)
+    } else if instant || a.set.transition.seconds < 0.05 {
+        a.cast[0].free()
+        a.cast[0] = move next
+    } else {
+        let have: Vec<str> = []
+        for k in 0..a.lib.scenes.len() { if a.lib.playable(k, .Transition) { have.push(a.lib.scenes[k].id.clone()) } }
+        a.transition = bloodmilk.show.pick_transition(have, a.set.transition.modes, mut a.rng)
+        a.cast.push(move next)
+        a.moved = 0.0
+    }
+    a.played = 0.0
+}
+
+/// Ends a transition: the incoming scene becomes the only one.
+pub fn App.settle(mut a: App) needs { bloodmilk.native.Gpu } {
+    if a.cast.len() < 2 { return }
+    a.cast[0].free()
+    a.cast.swap(0, 1)
+    a.cast.truncate(1)
+}
+
+pub fn App.showing(a: App) -> str {
+    if a.cast.is_empty() { "" } else { a.cast[a.cast.len() - 1].id.clone() }
+}
+
+pub fn App.step(mut a: App, by: i64) needs { bloodmilk.native.Gpu } {
+    let list = a.set.current_playlist()
+    let cur = a.showing()
+    if by < 0 && list.shuffle {
+        while !a.history.is_empty() {
+            let last = a.history.pop() ?? ""
+            if last != cur && a.lib.index(last) is .Some(_) {
+                a.go(last, false)
+                return
+            }
+        }
+    }
+    let pool = a.lib.pool(list.scenes)
+    if bloodmilk.show.next_scene(pool, cur, list.shuffle, by, mut a.rng) is .Some(id) {
+        if by > 0 {
+            a.history.push(cur.clone())
+            if a.history.len() > 100 { let _ = a.history.remove(0) ?? "" }
+        }
+        if id != cur { a.go(id, false) } else { a.played = 0.0 }
+    }
+}
+
+pub fn App.send_full(mut a: App) needs { bloodmilk.native.Audio, bloodmilk.native.Gpu, bloodmilk.native.Host } {
+    let b: [u8; 2048] = [0; 2048]
+    let devices: Vec<bloodmilk.panel.Device> = []
+    let n = bloodmilk.native.Audio.refresh()
+    for i in 0..std.num.max(n, 0).to_u64() {
+        let k = i.to_i32()
+        let id_len = bloodmilk.native.Audio.device_id(k, mut b)
+        let id = bloodmilk.native.text_of(b, id_len)
+        let name_len = bloodmilk.native.Audio.device_name(k, mut b)
+        devices.push(bloodmilk.panel.Device { kind: bloodmilk.native.Audio.device_kind(k), id, name: bloodmilk.native.text_of(b, name_len) })
+    }
+    let scenes: Vec<bloodmilk.panel.SceneInfo> = []
+    for s in a.lib.scenes {
+        scenes.push(bloodmilk.panel.SceneInfo {
+            id: s.id.clone(), name: s.name.clone(), author: s.author.clone(), kind: bloodmilk.panel.kind_name(s.kind),
+            user: s.user, error: s.error.clone(), params: s.params.clone(),
+        })
+    }
+    let g = bloodmilk.native.Gpu.name(mut b)
+    let gpu = bloodmilk.native.text_of(b, g)
+    let l = bloodmilk.native.Gpu.adapters(mut b)
+    let adapters = bloodmilk.native.text_of(b, l).lines()
+    bloodmilk.native.Host.send(std.json.encode(bloodmilk.panel.Full {
+        version: bloodmilk.version.CURRENT.clone(), portable: a.portable, gpu, adapters, reflex: a.reflex, monitors: bloodmilk.native.Host.monitors(),
+        settings: a.set.clone(), scenes, devices, themes: bloodmilk.theme.builtin(),
+    }))
+}
+
+pub fn App.send_live(a: App) needs { bloodmilk.native.Audio, bloodmilk.native.Gpu, bloodmilk.native.Host } {
+    let main: Vec<f32> = []
+    let side: Vec<f32> = []
+    for i in 0..4 {
+        main.push(a.main.fast[i])
+        side.push(a.side.fast[i])
+    }
+    let left = if a.set.auto { std.f32.max(a.set.current_playlist().seconds - a.played, 0.0) } else { -1.0 }
+    bloodmilk.native.Host.send(std.json.encode(bloodmilk.panel.Live {
+        fps: a.fps, gpu_ms: bloodmilk.native.Gpu.ms(), width: a.stage.w, height: a.stage.h, scale: a.scale,
+        scene: a.showing(), left, main, layer: side,
+        main_state: bloodmilk.native.Audio.state(0), layer_state: bloodmilk.native.Audio.state(1),
+        beat: a.main.beat, bpm: a.main.bpm, event: a.event_name.clone(), upcoming: a.upcoming.clone(), upcoming_in: a.upcoming_in,
+    }))
+}
+
+pub fn App.start_event(mut a: App, i: i64) needs { bloodmilk.native.Gpu } {
+    if i < 0 || i.to_u64() >= a.set.events.len() { return }
+    a.end_effect()
+    a.manual = i
+    a.manual_age = 0.0
+}
+
+pub fn App.stop_event(mut a: App) needs { bloodmilk.native.Gpu } {
+    if a.manual < 0 { a.stopped = a.event_name.clone() }
+    a.manual = -1
+    a.end_effect()
+}
+
+priv fn App.end_effect(mut a: App) needs { bloodmilk.native.Gpu } {
+    if !a.effect.is_empty() { a.effect[0].free() }
+    a.effect.truncate(0)
+    a.event_name = ""
+}
+
+pub fn moment() -> (bloodmilk.schedule.Moment, f32) needs { bloodmilk.native.Host } {
+    let t: [i32; 8] = [0; 8]
+    bloodmilk.native.Host.local_time(mut t)
+    (bloodmilk.schedule.Moment { year: t[0].to_i64(), month: t[1].to_i64(), day: t[2].to_i64(), hour: t[3].to_i64(), minute: t[4].to_i64(), second: t[5].to_i64() }, t[6].to_f32() / 1000.0)
+}
+
+/// Works out which event, if any, is on screen now.
+pub fn App.run_events(mut a: App, dt: f32) needs { bloodmilk.native.Gpu, bloodmilk.native.Host } {
+    let now = moment()
+    let on: i64 = -1
+    let age: f32 = 0.0
+    let held = false
+    a.count = 0
+    a.upcoming = ""
+    a.upcoming_in = 0
+    if a.manual >= 0 {
+        a.manual_age += dt
+        if a.manual.to_u64() < a.set.events.len() && a.manual_age < a.set.events[a.manual.to_u64()].seconds.to_f32() {
+            on = a.manual
+            age = a.manual_age
+        } else {
+            a.manual = -1
+        }
+    }
+    for i in 0..a.set.events.len() {
+        if !a.set.events[i].on { continue }
+        let e = a.set.events[i].clone()
+        let .Some(left) = bloodmilk.schedule.until(e.repeat, e.date, e.time, e.seconds.to_i64(), now.0) else { continue }
+        if left <= 0 {
+            if a.stopped == e.name { held = true } else if on < 0 {
+                on = i.to_i64()
+                age = (-left).to_f32() + now.1
+            }
+            continue
+        }
+        if left <= e.countdown.to_i64() && (a.count == 0 || left < a.count) { a.count = left }
+        if a.upcoming.is_empty() || left < a.upcoming_in {
+            a.upcoming = e.name.clone()
+            a.upcoming_in = left
+        }
+    }
+    if !held { a.stopped = "" }
+    if on < 0 {
+        if a.event_name != "" { a.end_effect() }
+        a.event_text = ""
+        a.event_theme = ""
+        return
+    }
+    let e = a.set.events[on.to_u64()].clone()
+    if a.event_name != e.name || a.effect.is_empty() {
+        a.end_effect()
+        let actor = bloodmilk.gfx.Actor.new(e.scene, 0, e.seconds.to_f32(), mut a.rng)
+        actor.age = age
+        a.effect.push(move actor)
+        a.event_name = e.name.clone()
+    }
+    a.effect[0].length = e.seconds.to_f32()
+    a.event_text = e.text.clone()
+    a.event_theme = e.theme.clone()
+}
+
+priv fn App.act(mut a: App, slot: str, at: u64, dt: f32) -> i32 needs { bloodmilk.native.Gpu } {
+    let actor = match slot {
+        "layer" => std.Vec.replace(mut a.layer, at, bloodmilk.gfx.Actor.new("", 1, 0.0, mut a.rng)) catch { _ => { return 0 } }
+        "effect" => std.Vec.replace(mut a.effect, at, bloodmilk.gfx.Actor.new("", 0, 0.0, mut a.rng)) catch { _ => { return 0 } }
+        _ => std.Vec.replace(mut a.cast, at, bloodmilk.gfx.Actor.new("", 0, 0.0, mut a.rng)) catch { _ => { return 0 } }
+    }
+    let out: i32 = 0
+    if a.lib.index(actor.id) is .Some(i) && a.lib.scenes[i].comp > 0 {
+        let params = a.params_for(actor.id)
+        let none: Vec<bloodmilk.config.Text> = []
+        let fed = slot == "cast" && !a.hide_text
+        a.stage.play(mut actor, a.lib.scenes[i], params, a.set.perf.trail_scale, if fed { a.set.texts.view_of() } else { none.view_of() },
+            if slot == "layer" { a.side } else { a.main }, dt)
+        out = actor.out
+    }
+    match slot {
+        "layer" => { a.layer[at] = move actor }
+        "effect" => { a.effect[at] = move actor }
+        _ => { a.cast[at] = move actor }
+    }
+    out
+}
+
+fn banner(text: str, size: f32, y: f32) -> bloodmilk.config.Text {
+    bloodmilk.config.Text { text: text.clone(), size, y, weight: 900, scheme: true, glow: 1.0, outline: 3.0, pulse: 0.4, shimmer: 0.6 }
+}
+
+/// Draws everything. The caller has already begun the GPU frame.
+pub fn App.draw(mut a: App, w: i32, h: i32, dt: f32) needs { bloodmilk.native.Gpu, bloodmilk.native.Host } {
+    a.stage.resize(w, h, a.scale)
+    a.stage.frame += 1
+    a.stage.clock((a.time - std.f64.floor(a.time / 1000.0) * 1000.0).to_f32(), dt)
+    a.stage.upload_audio(a.main, a.side)
+
+    let theme = if a.event_theme.is_empty() { a.set.look.theme.clone() } else { a.event_theme.clone() }
+    let want = bloodmilk.theme.flat(a.set.theme_named(theme))
+    for i in 0..20 {
+        a.palette[i] = bloodmilk.analysis.ease(a.palette[i], want[i], 2.5, dt)
+        a.stage.u.f[bloodmilk.gfx.PAL + i] = a.palette[i]
+    }
+    let texts = a.set.texts.clone()
+    if !a.hide_text { for i in 0..texts.len() { if texts[i].on { a.stage.prepare(i, texts[i]) } } }
+
+    if a.cast.len() > 1 {
+        a.moved += dt / std.f32.max(a.set.transition.seconds, 0.05)
+        if a.moved >= 1.0 { a.settle() }
+    }
+    let first = a.act("cast", 0, dt)
+    let second = if a.cast.len() > 1 { a.act("cast", 1, dt) } else { 0 }
+
+    let side = a.set.audio.layer.on && a.set.layer.opacity > 0.0
+    if side && (a.layer.is_empty() || a.layer[0].id != a.set.layer.scene) {
+        if !a.layer.is_empty() { a.layer[0].free() }
+        a.layer.truncate(0)
+        a.layer.push(bloodmilk.gfx.Actor.new(a.set.layer.scene, 1, 0.0, mut a.rng))
+    }
+    let layer = if side { a.act("layer", 0, dt) } else { 0 }
+    let effect = if a.effect.is_empty() { 0 } else { a.act("effect", 0, dt) }
+
+    let pipe: i32 = 0
+    if a.lib.index(a.transition) is .Some(i) { pipe = a.lib.scenes[i].comp }
+    let params = a.params_for(a.transition)
+    a.stage.mix(first, second, pipe, params, std.f32.min(a.moved, 1.0), a.main)
+    if layer > 0 { a.stage.over(layer, a.set.layer.opacity, a.set.layer.additive) }
+    if effect > 0 { a.stage.over(effect, 1.0, false) }
+    a.stage.finish(a.set.look, a.set.perf)
+
+    let beat = a.main.beat
+    if !a.hide_browsers {
+        for i in 0..a.set.browsers.len() { if a.set.browsers[i].on { a.stage.browser(i.to_i32(), a.set.browsers[i], beat) } }
+    }
+    if !a.hide_text { for i in 0..texts.len() { if texts[i].on { a.stage.text(i, texts[i], 0, w, h, 1.0, beat) } } }
+    let extra = texts.len()
+    if a.count > 0 {
+        let t = banner("${a.count}", 0.45, 0.5)
+        a.stage.prepare(extra, t)
+        a.stage.text(extra, t, 0, w, h, 1.0, moment().1 * -1.0 + 1.0)
+    } else if !a.event_text.is_empty() && !a.effect.is_empty() {
+        let t = banner(a.event_text, 0.15, 0.45)
+        a.stage.prepare(extra, t)
+        let age = a.effect[0].age
+        let fade = std.f32.min(std.f32.clamp(age / 0.8, 0.0, 1.0), std.f32.clamp((a.effect[0].length - age) / 2.0, 0.0, 1.0))
+        a.stage.text(extra, t, 0, w, h, fade, beat)
+    }
+}
+
+/// Lowers the render size when the graphics card cannot keep up.
+pub fn App.adapt(mut a: App) needs { bloodmilk.native.Gpu } {
+    if !a.set.perf.adaptive { return }
+    let budget: f32 = 1000.0 / (if a.set.perf.fps > 0 { a.set.perf.fps } else { 60 }).to_f32()
+    let ms = bloodmilk.native.Gpu.ms()
+    a.gpu_slow = if ms > budget * 0.85 { a.gpu_slow + 1 } else { 0 }
+    a.gpu_easy = if ms < budget * 0.5 { a.gpu_easy + 1 } else { 0 }
+    if a.gpu_slow > 20 && a.scale > 0.35 {
+        a.scale = std.f32.max(a.scale * 0.85, 0.3)
+        a.gpu_slow = 0
+    }
+    if a.gpu_easy > 300 && a.scale < a.set.perf.scale {
+        a.scale = std.f32.min(a.scale * 1.1, a.set.perf.scale)
+        a.gpu_easy = 0
+    }
+}
+
+/// Audio, playlist timing and events for one frame.
+pub fn App.advance(mut a: App, dt: f32) needs { bloodmilk.native.Audio, bloodmilk.native.Gpu, bloodmilk.native.Host } {
+    a.time += dt.to_f64()
+    let before = a.main.beats
+    if a.demo { bloodmilk.analysis.demo(mut a.samples, a.time) } else { let _ = bloodmilk.native.Audio.latest(0, mut a.samples) }
+    a.main.update(a.samples, a.set.audio.main.gain, dt)
+    if a.set.audio.layer.on {
+        if !a.demo { let _ = bloodmilk.native.Audio.latest(1, mut a.samples) }
+        a.side.update(a.samples, a.set.audio.layer.gain, dt)
+    }
+    a.run_events(dt)
+    a.played += dt
+    let list = a.set.current_playlist()
+    if a.cast.is_empty() { a.step(1) }
+    if a.set.auto && a.cast.len() == 1 && bloodmilk.show.due(a.played, list.seconds, list.on_beat, a.main.beats != before) { a.step(1) }
+}
+
+/// Shows library entry `i` by itself, whatever its kind. Used by --tour.
+pub fn App.exhibit(mut a: App, i: u64) needs { bloodmilk.native.Audio, bloodmilk.native.Gpu, bloodmilk.native.Host } {
+    let id = a.lib.scenes[i].id.clone()
+    a.settle()
+    a.end_effect()
+    a.manual = -1
+    a.set.audio.layer.on = false
+    match a.lib.scenes[i].kind {
+        .Scene => { a.go(id, true) }
+        .Layer => {
+            a.set.layer.scene = id
+            a.set.audio.layer.on = true
+        }
+        .Event => {
+            a.set.events = [bloodmilk.config.Event { name: id.clone(), scene: id, text: "Happy New Year!", seconds: 60 }]
+            a.start_event(0)
+        }
+        .Transition => {
+            a.set.transition = bloodmilk.config.Transition { modes: [id], seconds: 3.0 }
+            a.step(1)
+        }
+    }
+}
+
+pub fn App.show_panel(mut a: App, on: bool) needs { bloodmilk.native.Host } {
+    a.panel = on
+    bloodmilk.native.Host.panel(flag(on))
+}
+
+pub fn App.key(mut a: App, k: str) needs { std.sys.Fs, bloodmilk.native.Audio, bloodmilk.native.Gpu, bloodmilk.native.Host } {
+    match k {
+        "F1" | "Tab" => {
+            a.show_panel(!a.panel)
+        }
+        "F11" | "Alt+Enter" => { a.set_fullscreen(!a.fullscreen) }
+        "Escape" => { if a.fullscreen { a.set_fullscreen(false) } }
+        "Space" | "Right" => { a.step(1) }
+        "Left" => { a.step(-1) }
+        "L" => {
+            a.set.auto = !a.set.auto
+            a.touch()
+            a.send_full()
+        }
+        "T" => { a.hide_text = !a.hide_text }
+        "B" => { a.hide_browsers = !a.hide_browsers }
+        "F12" => { a.screenshot() }
+        "0" => { a.stop_event() }
+        "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9" => { a.start_event((std.num.parse_i64(k) ?? 0) - 1) }
+        _ => {}
+    }
+}
+
+pub fn App.set_fullscreen(mut a: App, on: bool) needs { bloodmilk.native.Audio, bloodmilk.native.Gpu, bloodmilk.native.Host } {
+    a.fullscreen = on
+    a.set.output.fullscreen = on
+    bloodmilk.native.Host.fullscreen(flag(on), a.set.output.monitor)
+    a.touch()
+    if a.panel { a.send_full() }
+}
+
+pub fn App.screenshot(a: App) needs { std.sys.Fs, bloodmilk.native.Gpu, bloodmilk.native.Host } {
+    let _ = try std.sys.Fs.make_dir_all("${a.lib.data}/screenshots")
+    let m = moment().0
+    let _ = bloodmilk.native.Gpu.capture("${a.lib.data}/screenshots/bloodmilk-${m.year}-${m.month}-${m.day}-${m.seconds() % 86400}.png")
+    note("Screenshot saved.")
+}
+
+pub fn App.command(mut a: App, json: str) needs { std.sys.Fs, bloodmilk.native.Audio, bloodmilk.native.Gpu, bloodmilk.native.Host } {
+    let c = std.json.decode<bloodmilk.panel.Command>(json) catch { e => {
+        note("The control panel sent something unreadable.")
+        return
+    } }
+    match c.cmd {
+        "ready" | "refresh" => { a.send_full() }
+        "settings" => {
+            if c.settings is .Some(s) {
+                a.apply(s.clone(), false)
+                a.touch()
+            }
+        }
+        "next" => { a.step(1) }
+        "prev" => { a.step(-1) }
+        "play" => { a.go(c.id, false) }
+        "event" => { a.start_event(c.index) }
+        "stop_event" => { a.stop_event() }
+        "screenshot" => { a.screenshot() }
+        "folder" => { if c.id == "scenes" || c.id == "transitions" || c.id == "screenshots" {
+            let _ = try std.sys.Fs.make_dir_all("${a.lib.data}/${c.id}")
+            let _ = bloodmilk.native.Host.open_folder("${a.lib.data}/${c.id}".replace("/", "\\"))
+        } }
+        "reset" => {
+            a.apply(bloodmilk.config.Settings {}, false)
+            a.touch()
+            a.send_full()
+        }
+        "check_update" => { a.check_update() }
+        "install_update" => { a.fetch_update() }
+        "panel_closed" => { a.panel = false }
+        _ => {}
+    }
+}
+
+pub fn App.dropped(mut a: App, path: str) needs { std.sys.Fs, bloodmilk.native.Audio, bloodmilk.native.Gpu, bloodmilk.native.Host } {
+    let low = std.text.ascii_lower_str(path)
+    if low.ends_with(".png") || low.ends_with(".jpg") || low.ends_with(".jpeg") {
+        a.set.texts.push(bloodmilk.config.Text { text: "", image: path.clone(), size: 0.25, y: 0.5, glow: 0.0 })
+        a.touch()
+    } else {
+        let name = a.lib.install(path) catch { bloodmilk.scenes.Bad { message } => {
+            note(message)
+            return
+        } }
+        note("Added $name.")
+    }
+    a.send_full()
+}
+
+pub fn App.check_update(a: App) needs { bloodmilk.native.Host } {
+    let r = a.set.updates.repo.clone()
+    let parts = r.split("/")
+    if parts.len() != 2 || r.contains("..") || r.contains("?") || r.contains("#") { return }
+    let _ = bloodmilk.native.Host.fetch(1, "https://api.github.com/repos/$r/releases?per_page=20", "")
+}
+
+pub fn App.fetch_update(mut a: App) needs { std.sys.Fs, bloodmilk.native.Host } {
+    let .Some(o) = a.offer.clone() else { return }
+    let _ = try std.sys.Fs.make_dir_all("${a.lib.data}/updates")
+    update_note("downloading", .Some(o.clone()))
+    let _ = bloodmilk.native.Host.fetch(2, o.url, "${a.lib.data}/updates/${o.file}")
+}
+
+pub fn App.network(mut a: App, text: str) needs { std.sys.Fs, bloodmilk.native.Host } {
+    let id = text.byte(0)
+    let first = text.find("\n") ?? 0
+    let second = text.find_from("\n", first + 1) ?? 0
+    let third = text.find_from("\n", second + 1) ?? 0
+    if third == 0 { return }
+    let status = text[(first + 1)..second].clone()
+    let sha = text[(second + 1)..third].clone()
+    if id == '1' {
+        if status != "200" {
+            update_note(if status == "404" { "none" } else { "offline" }, .None)
+            return
+        }
+        a.offer = bloodmilk.update.choose(text[(third + 1)..].clone(), bloodmilk.version.CURRENT, a.portable)
+        update_note(if a.offer.is_some() { "available" } else { "none" }, a.offer.clone())
+        return
+    }
+    let .Some(o) = a.offer.clone() else { return }
+    let file = "${a.lib.data}/updates/${o.file}"
+    if status != "200" || sha != std.text.ascii_lower_str(o.sha256) {
+        let _ = try std.sys.Fs.remove(file)
+        update_note("failed", .Some(o.clone()))
+        return
+    }
+    if a.dirty > 0.0 { a.save() }
+    if a.portable { a.install_portable(file) } else {
+        a.quit = bloodmilk.native.Host.launch("\"$file\" /SILENT /NORESTART /RELAUNCH=1") == 0
+    }
+    if !a.quit { update_note("failed", .Some(o.clone())) }
+}
+
+pub fn App.install_portable(mut a: App, file: str) needs { std.sys.Fs, bloodmilk.native.Host } {
+    let to = "${a.lib.data}/updates/unpacked"
+    let _ = try std.sys.Fs.remove_tree(to)
+    let _ = try std.sys.Fs.make_dir_all(to)
+    let out: [u8; 2048] = [0; 2048]
+    let n: i32 = 0
+    if bloodmilk.native.Host.run("tar.exe -xf \"$file\" -C \"$to\"", mut out, mut n) != 0 { return }
+    let ok = std.sys.Fs.exists("$to/Bloodmilk/Bloodmilk.exe") ?? false
+    if !ok || bloodmilk.native.Host.swap_files("$to/Bloodmilk", a.lib.root) != 0 { return }
+    let _ = try std.sys.Fs.remove_tree("${a.lib.data}/updates")
+    a.quit = bloodmilk.native.Host.launch("\"${a.lib.root}/Bloodmilk.exe\"") == 0
+}
+
+pub fn App.poll(mut a: App, mut buf: [u8]) needs { std.sys.Fs, bloodmilk.native.Audio, bloodmilk.native.Gpu, bloodmilk.native.Host } {
+    for i in 0..64 {
+        let n = bloodmilk.native.Host.poll(mut buf)
+        if n <= 0 { return }
+        let e = bloodmilk.native.text_of(buf, n)
+        let body = e[1..].clone()
+        match e[0..1] {
+            "Q" => { a.quit = true }
+            "K" => { a.key(body) }
+            "P" => { a.command(body) }
+            "B" => { note(body) }
+            "D" => { a.dropped(body) }
+            "H" => { a.network(body) }
+            _ => {}
+        }
+    }
+}

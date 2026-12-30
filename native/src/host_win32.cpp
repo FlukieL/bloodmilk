@@ -1,0 +1,275 @@
+// Owns the output window and the control panel on one STA thread, so dragging a
+// window never stalls rendering. Everything reaches Blood through bm_host_poll.
+#include "internal.h"
+#include <objbase.h>
+#include <shellapi.h>
+#include <shlobj.h>
+#include <windowsx.h>
+#include <dwmapi.h>
+#include <wrl.h>
+#include <DispatcherQueue.h>
+#include <atomic>
+#include <deque>
+#include <mutex>
+#include <thread>
+#include <vector>
+#include <WebView2.h>
+#include "webview.h"
+
+using Microsoft::WRL::Callback;
+using Microsoft::WRL::ComPtr;
+
+namespace {
+constexpr UINT WM_BM_FULL = WM_APP + 1, WM_BM_TOP = WM_APP + 2, WM_BM_PANEL = WM_APP + 3, WM_BM_SEND = WM_APP + 4, WM_BM_STOP = WM_APP + 5;
+
+std::mutex g_lock;
+std::deque<std::string> g_events, g_sends;
+std::string g_error;
+std::wstring g_data, g_ui, g_title;
+std::thread g_thread;
+std::atomic<bool> g_stop{false};
+HWND g_win, g_panel, g_hidden;
+bool g_full, g_top, g_panel_wanted;
+WINDOWPLACEMENT g_place{sizeof(WINDOWPLACEMENT)};
+ComPtr<ICoreWebView2Controller> g_ctl;
+ComPtr<ICoreWebView2> g_web;
+ULONGLONG g_moved;
+bool g_cursor_hidden;
+
+std::vector<HMONITOR> monitors() {
+    std::vector<HMONITOR> m;
+    EnumDisplayMonitors(nullptr, nullptr, [](HMONITOR h, HDC, LPRECT, LPARAM p) -> BOOL { ((std::vector<HMONITOR> *)p)->push_back(h); return TRUE; }, (LPARAM)&m);
+    return m;
+}
+
+void set_full(bool on, int monitor) {
+    if (on && !g_full) GetWindowPlacement(g_win, &g_place);
+    if (on) {
+        auto all = monitors();
+        HMONITOR m = monitor >= 0 && (size_t)monitor < all.size() ? all[monitor] : MonitorFromWindow(g_win, MONITOR_DEFAULTTONEAREST);
+        MONITORINFO mi{sizeof mi};
+        GetMonitorInfoW(m, &mi);
+        SetWindowLongPtrW(g_win, GWL_STYLE, WS_POPUP | WS_VISIBLE);
+        SetWindowPos(g_win, HWND_TOP, mi.rcMonitor.left, mi.rcMonitor.top, mi.rcMonitor.right - mi.rcMonitor.left,
+                     mi.rcMonitor.bottom - mi.rcMonitor.top, SWP_FRAMECHANGED | SWP_NOOWNERZORDER);
+    } else if (g_full) {
+        SetWindowLongPtrW(g_win, GWL_STYLE, WS_OVERLAPPEDWINDOW | WS_VISIBLE);
+        SetWindowPlacement(g_win, &g_place);
+        SetWindowPos(g_win, g_top ? HWND_TOPMOST : HWND_NOTOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_FRAMECHANGED);
+    }
+    g_full = on;
+}
+
+const char *key_name(WPARAM vk, char *buf) {
+    switch (vk) {
+        case VK_ESCAPE: return "Escape"; case VK_SPACE: return "Space"; case VK_LEFT: return "Left"; case VK_RIGHT: return "Right";
+        case VK_UP: return "Up"; case VK_DOWN: return "Down"; case VK_TAB: return "Tab"; case VK_RETURN: return "Enter";
+    }
+    if (vk >= VK_F1 && vk <= VK_F12) { sprintf_s(buf, 8, "F%d", (int)(vk - VK_F1 + 1)); return buf; }
+    if ((vk >= 'A' && vk <= 'Z') || (vk >= '0' && vk <= '9')) { buf[0] = (char)vk; buf[1] = 0; return buf; }
+    return nullptr;
+}
+
+LRESULT CALLBACK main_proc(HWND h, UINT m, WPARAM w, LPARAM l) {
+    switch (m) {
+        case WM_CLOSE: bm::post_event('Q', ""); return 0;
+        case WM_ERASEBKGND: return 1;
+        case WM_KEYDOWN: case WM_SYSKEYDOWN: {
+            if (m == WM_SYSKEYDOWN && w == VK_F4) break;
+            if (l & (1 << 30)) return 0; // auto-repeat
+            char b[8];
+            const char *k = key_name(w, b);
+            if (k) bm::post_event('K', std::string(GetKeyState(VK_CONTROL) < 0 ? "Ctrl+" : "") + (GetKeyState(VK_SHIFT) < 0 ? "Shift+" : "") + (GetKeyState(VK_MENU) < 0 ? "Alt+" : "") + k);
+            return 0;
+        }
+        case WM_SYSCHAR: return 0;
+        case WM_LBUTTONDBLCLK: bm::post_event('K', "F11"); return 0;
+        case WM_RBUTTONUP: bm::post_event('K', "F1"); return 0;
+        case WM_MOUSEMOVE: {
+            static LPARAM last;
+            if (l != last) { last = l; g_moved = GetTickCount64(); if (g_cursor_hidden) { g_cursor_hidden = false; SetCursor(LoadCursorW(nullptr, IDC_ARROW)); } }
+            return 0;
+        }
+        case WM_SETCURSOR:
+            if (LOWORD(l) == HTCLIENT) { SetCursor(g_cursor_hidden ? nullptr : LoadCursorW(nullptr, IDC_ARROW)); return TRUE; }
+            break;
+        case WM_TIMER:
+            if (g_full && !g_cursor_hidden && GetTickCount64() - g_moved > 2500 && GetForegroundWindow() == h) { g_cursor_hidden = true; SetCursor(nullptr); }
+            return 0;
+        case WM_DROPFILES: {
+            wchar_t p[2048];
+            for (UINT i = 0, n = DragQueryFileW((HDROP)w, ~0u, nullptr, 0); i < n; i++)
+                if (DragQueryFileW((HDROP)w, i, p, 2048)) bm::post_event('D', bm::utf8(p));
+            DragFinish((HDROP)w);
+            return 0;
+        }
+    }
+    return DefWindowProcW(h, m, w, l);
+}
+
+void fit_panel() {
+    if (!g_ctl) return;
+    RECT r; GetClientRect(g_panel, &r);
+    g_ctl->put_Bounds(r);
+}
+
+void open_panel_view() {
+    bm::webview_environment([](ICoreWebView2Environment *env) {
+        if (!env) { bm::post_event('B', "The control panel needs the Microsoft Edge WebView2 runtime."); return; }
+        env->CreateCoreWebView2Controller(g_panel, Callback<ICoreWebView2CreateCoreWebView2ControllerCompletedHandler>([](HRESULT hr, ICoreWebView2Controller *c) -> HRESULT {
+            if (FAILED(hr) || !c) { bm::post_event('B', "The control panel could not start."); return S_OK; }
+            g_ctl = c;
+            c->get_CoreWebView2(&g_web);
+            ComPtr<ICoreWebView2Settings> s;
+            g_web->get_Settings(&s);
+            s->put_AreDefaultContextMenusEnabled(FALSE); s->put_IsStatusBarEnabled(FALSE); s->put_AreDevToolsEnabled(FALSE);
+            s->put_IsZoomControlEnabled(FALSE);
+            ComPtr<ICoreWebView2_3> w3;
+            if (SUCCEEDED(g_web.As(&w3))) w3->SetVirtualHostNameToFolderMapping(L"panel.bloodmilk.example", g_ui.c_str(), COREWEBVIEW2_HOST_RESOURCE_ACCESS_KIND_DENY_CORS);
+            // The panel can change settings and files, so it may only ever show our own page.
+            EventRegistrationToken t;
+            g_web->add_NavigationStarting(Callback<ICoreWebView2NavigationStartingEventHandler>([](ICoreWebView2 *, ICoreWebView2NavigationStartingEventArgs *a) -> HRESULT {
+                LPWSTR u = nullptr;
+                a->get_Uri(&u);
+                if (!u || wcsncmp(u, L"https://panel.bloodmilk.example/", 32)) a->put_Cancel(TRUE);
+                CoTaskMemFree(u);
+                return S_OK;
+            }).Get(), &t);
+            g_web->add_NewWindowRequested(Callback<ICoreWebView2NewWindowRequestedEventHandler>([](ICoreWebView2 *, ICoreWebView2NewWindowRequestedEventArgs *a) -> HRESULT { a->put_Handled(TRUE); return S_OK; }).Get(), &t);
+            g_web->add_WebMessageReceived(Callback<ICoreWebView2WebMessageReceivedEventHandler>([](ICoreWebView2 *, ICoreWebView2WebMessageReceivedEventArgs *a) -> HRESULT {
+                LPWSTR j = nullptr;
+                if (SUCCEEDED(a->TryGetWebMessageAsString(&j)) && j) bm::post_event('P', bm::utf8(j));
+                CoTaskMemFree(j);
+                return S_OK;
+            }).Get(), &t);
+            fit_panel();
+            c->put_IsVisible(g_panel_wanted);
+            g_web->Navigate(L"https://panel.bloodmilk.example/index.html");
+            return S_OK;
+        }).Get());
+    });
+}
+
+LRESULT CALLBACK panel_proc(HWND h, UINT m, WPARAM w, LPARAM l) {
+    if (m == WM_CLOSE) { g_panel_wanted = false; ShowWindow(h, SW_HIDE); if (g_ctl) g_ctl->put_IsVisible(FALSE); bm::post_event('P', "{\"cmd\":\"panel_closed\"}"); return 0; }
+    if (m == WM_SIZE) fit_panel();
+    if (m == WM_GETMINMAXINFO) { ((MINMAXINFO *)l)->ptMinTrackSize = {560, 420}; return 0; }
+    return DefWindowProcW(h, m, w, l);
+}
+
+LRESULT CALLBACK hidden_proc(HWND h, UINT m, WPARAM w, LPARAM l) {
+    switch (m) {
+        case WM_BM_FULL: set_full(w != 0, (int)l); return 0;
+        case WM_BM_TOP: g_top = w != 0; SetWindowPos(g_win, g_top ? HWND_TOPMOST : HWND_NOTOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE); return 0;
+        case WM_BM_PANEL:
+            g_panel_wanted = w == 2 ? !g_panel_wanted : w != 0;
+            if (g_panel_wanted && !g_ctl) open_panel_view();
+            ShowWindow(g_panel, g_panel_wanted ? SW_SHOW : SW_HIDE);
+            if (g_panel_wanted) SetForegroundWindow(g_panel);
+            if (g_ctl) g_ctl->put_IsVisible(g_panel_wanted);
+            return 0;
+        case WM_BM_SEND: {
+            std::deque<std::string> out;
+            { std::lock_guard<std::mutex> g(g_lock); out.swap(g_sends); }
+            if (g_web) for (auto &s : out) g_web->PostWebMessageAsJson(bm::wide(s).c_str());
+            return 0;
+        }
+        case bm::WM_BM_BROWSER: bm::browser_host_message(w); return 0;
+        case WM_BM_STOP: return 0; // only wakes the loop, which checks g_stop
+    }
+    return DefWindowProcW(h, m, w, l);
+}
+
+void host_main(int w, int h, HANDLE ready) {
+    CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+    SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+    // Windows.UI.Composition, used by browser overlays, needs a dispatcher queue.
+    ComPtr<ABI::Windows::System::IDispatcherQueueController> queue;
+    DispatcherQueueOptions qo{sizeof qo, DQTYPE_THREAD_CURRENT, DQTAT_COM_STA};
+    CreateDispatcherQueueController(qo, &queue);
+    HINSTANCE inst = GetModuleHandleW(nullptr);
+    auto reg = [&](const wchar_t *name, WNDPROC p, UINT style) {
+        WNDCLASSEXW c{sizeof c};
+        c.style = style; c.lpfnWndProc = p; c.hInstance = inst; c.lpszClassName = name;
+        c.hCursor = LoadCursorW(nullptr, IDC_ARROW); c.hbrBackground = (HBRUSH)GetStockObject(BLACK_BRUSH);
+        c.hIcon = c.hIconSm = LoadIconW(inst, MAKEINTRESOURCEW(1));
+        RegisterClassExW(&c);
+    };
+    reg(L"BloodmilkOutput", main_proc, CS_DBLCLKS); reg(L"BloodmilkPanel", panel_proc, 0); reg(L"BloodmilkHost", hidden_proc, 0);
+    g_hidden = CreateWindowExW(0, L"BloodmilkHost", L"", 0, 0, 0, 0, 0, HWND_MESSAGE, nullptr, inst, nullptr);
+    RECT r{0, 0, w, h};
+    AdjustWindowRect(&r, WS_OVERLAPPEDWINDOW, FALSE);
+    g_win = CreateWindowExW(0, L"BloodmilkOutput", g_title.c_str(), WS_OVERLAPPEDWINDOW, CW_USEDEFAULT, CW_USEDEFAULT, r.right - r.left, r.bottom - r.top, nullptr, nullptr, inst, nullptr);
+    const UINT dpi = GetDpiForWindow(g_win);
+    g_panel = CreateWindowExW(0, L"BloodmilkPanel", (g_title + L" controls").c_str(), WS_OVERLAPPEDWINDOW, CW_USEDEFAULT, CW_USEDEFAULT, MulDiv(980, dpi, 96), MulDiv(760, dpi, 96), nullptr, nullptr, inst, nullptr);
+    BOOL dark = TRUE;
+    DwmSetWindowAttribute(g_win, 20 /* DWMWA_USE_IMMERSIVE_DARK_MODE */, &dark, sizeof dark);
+    DwmSetWindowAttribute(g_panel, 20, &dark, sizeof dark);
+    DragAcceptFiles(g_win, TRUE);
+    SetTimer(g_win, 1, 500, nullptr);
+    ShowWindow(g_win, SW_SHOWNORMAL);
+    SetEvent(ready);
+    MSG m;
+    // A flag, not WM_QUIT: capture tools that hook this thread can swallow messages.
+    while (!g_stop) {
+        const BOOL r = GetMessageW(&m, nullptr, 0, 0);
+        if (r < 0) break;
+        if (r) { TranslateMessage(&m); DispatchMessageW(&m); }
+    }
+    bm::browser_host_stop();
+    if (g_ctl) g_ctl->Close();
+    g_web.Reset(); g_ctl.Reset();
+    bm::webview_release();
+    DestroyWindow(g_panel); DestroyWindow(g_win); DestroyWindow(g_hidden);
+    CoUninitialize();
+}
+} // namespace
+
+namespace bm {
+int fail(const std::string &why) { std::lock_guard<std::mutex> g(g_lock); g_error = why; return -1; }
+void post_event(char kind, const std::string &body) {
+    std::lock_guard<std::mutex> g(g_lock);
+    if (g_events.size() < 4096) g_events.push_back(kind + body);
+}
+HWND main_window() { return g_win; }
+HWND host_hidden_window() { return g_hidden; }
+std::wstring data_dir() { return g_data; }
+} // namespace bm
+
+extern "C" {
+int32_t bm_last_error(uint8_t *out, size_t cap) { std::lock_guard<std::mutex> g(g_lock); return bm::give(g_error, out, cap); }
+
+int32_t bm_host_start(const uint8_t *title, size_t tn, const uint8_t *data, size_t dn, const uint8_t *ui, size_t un, int32_t w, int32_t h) {
+    g_title = bm::wide(bm::str(title, tn)); g_data = bm::wide(bm::str(data, dn)); g_ui = bm::wide(bm::str(ui, un));
+    HANDLE ready = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+    g_thread = std::thread(host_main, w, h, ready);
+    WaitForSingleObject(ready, 10000);
+    CloseHandle(ready);
+    return g_win ? 0 : bm::fail("The window could not be created");
+}
+void bm_host_stop(void) {
+    if (!g_thread.joinable()) return;
+    g_stop = true;
+    do PostMessageW(g_hidden, WM_BM_STOP, 0, 0); // again until it is noticed
+    while (WaitForSingleObject((HANDLE)g_thread.native_handle(), 100) == WAIT_TIMEOUT);
+    g_thread.join();
+}
+int32_t bm_host_poll(uint8_t *out, size_t cap) {
+    std::lock_guard<std::mutex> g(g_lock);
+    while (!g_events.empty()) {
+        std::string e = std::move(g_events.front());
+        g_events.pop_front();
+        int32_t n = bm::give(e, out, cap);
+        if (n > 0) return n; // an oversized event is dropped rather than blocking the queue
+    }
+    return 0;
+}
+void bm_host_fullscreen(int32_t on, int32_t monitor) { PostMessageW(g_hidden, WM_BM_FULL, on, monitor); }
+void bm_host_topmost(int32_t on) { PostMessageW(g_hidden, WM_BM_TOP, on, 0); }
+int32_t bm_host_monitors(void) { return GetSystemMetrics(SM_CMONITORS); }
+void bm_panel_show(int32_t on) { PostMessageW(g_hidden, WM_BM_PANEL, on, 0); }
+void bm_panel_send(const uint8_t *json, size_t len) {
+    { std::lock_guard<std::mutex> g(g_lock); if (g_sends.size() > 256) g_sends.pop_front(); g_sends.push_back(bm::str(json, len)); }
+    PostMessageW(g_hidden, WM_BM_SEND, 0, 0);
+}
+}

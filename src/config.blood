@@ -1,0 +1,236 @@
+namespace bloodmilk.config
+
+// Everything a user can change. The control panel edits this same document, and
+// it is saved as settings.json. Fields missing from a file take the defaults
+// here, so adding a field never breaks old settings. Do not rename fields.
+
+@derive(std.Json)
+pub struct Output { pub width: i32 = 1280, pub height: i32 = 720, pub fullscreen: bool = false, pub monitor: i32 = -1, pub topmost: bool = false, pub adapter: str = "" }
+
+@derive(std.Json)
+pub struct Perf {
+    /// 0 = no limit
+    pub fps: i32 = 60
+    pub vsync: bool = true
+    /// Render size as a share of the output, 0.25 to 2.
+    pub scale: f32 = 1.0
+    /// Size of the feedback buffers as a share of the render size.
+    pub trail_scale: f32 = 1.0
+    pub adaptive: bool = false
+    pub bloom: bool = true
+    pub sharpen: f32 = 0.3
+    /// NVIDIA Reflex, when the graphics card has it.
+    pub nvidia: bool = true
+}
+
+@derive(std.Json, Eq)
+pub struct Source { pub on: bool = true, pub kind: i32 = 0, pub id: str = "", pub gain: f32 = 1.0 }
+
+@derive(std.Json)
+pub struct AudioIn { pub main: Source = Source {}, pub layer: Source = Source { on: false, kind: 1 } }
+
+@derive(std.Json)
+pub struct Look {
+    pub theme: str = "Bloodmilk"
+    pub strength: f32 = 0.0
+    pub saturation: f32 = 1.0
+    pub contrast: f32 = 1.0
+    pub brightness: f32 = 1.0
+    pub hue: f32 = 0.0
+    pub vignette: f32 = 0.25
+    pub grain: f32 = 0.0
+    pub bloom: f32 = 0.5
+    pub beat_flash: f32 = 0.1
+}
+
+@derive(std.Json)
+pub struct Playlist {
+    pub name: str = "All scenes"
+    /// Scene ids. Empty means every scene.
+    pub scenes: Vec<str> = []
+    pub shuffle: bool = true
+    pub seconds: f32 = 30.0
+    /// Hold the change until the next beat, for up to four seconds.
+    pub on_beat: bool = true
+}
+
+@derive(std.Json)
+pub struct Transition {
+    /// Transition file ids, such as "burn". Empty means any.
+    pub modes: Vec<str> = []
+    pub seconds: f32 = 2.5
+}
+
+@derive(std.Json)
+pub struct SceneParams { pub scene: str = "", pub values: Vec<f32> = [] }
+
+@derive(std.Json)
+pub struct Layer { pub scene: str = "layer_halo", pub opacity: f32 = 0.9, pub additive: bool = true }
+
+@derive(std.Json)
+pub struct Text {
+    pub on: bool = true
+    pub text: str = "Bloodmilk"
+    /// A picture to show in place of the text.
+    pub image: str = ""
+    pub font: str = "Segoe UI"
+    /// Height as a share of the output height.
+    pub size: f32 = 0.08
+    pub weight: i32 = 700
+    pub italic: bool = false
+    pub color: str = "#ffffff"
+    /// Take colours from the colour scheme.
+    pub scheme: bool = false
+    pub opacity: f32 = 1.0
+    /// Centre position, 0..1 from the top left.
+    pub x: f32 = 0.5
+    pub y: f32 = 0.9
+    pub outline: f32 = 0.0
+    pub outline_color: str = "#000000"
+    pub glow: f32 = 0.5
+    pub glow_color: str = "#c4122f"
+    pub pulse: f32 = 0.15
+    pub wobble: f32 = 0.0
+    pub shimmer: f32 = 0.0
+    /// Also draw into the scene, so its motion smears the text.
+    pub feed: bool = false
+}
+
+@derive(std.Json)
+pub struct Browser {
+    pub on: bool = true
+    pub name: str = "Overlay"
+    pub url: str = ""
+    pub width: i32 = 1280
+    pub height: i32 = 720
+    pub fps: i32 = 30
+    pub muted: bool = true
+    pub x: f32 = 0.5
+    pub y: f32 = 0.5
+    /// Width as a share of the output width.
+    pub scale: f32 = 1.0
+    pub opacity: f32 = 1.0
+    /// none, color, dark or light
+    pub key: str = "none"
+    pub key_color: str = "#00ff00"
+    pub similarity: f32 = 0.12
+    pub softness: f32 = 0.08
+    pub spill: f32 = 0.1
+    /// left, top, right, bottom as shares of the page
+    pub crop: Vec<f32> = [0.0, 0.0, 0.0, 0.0]
+    pub tint: f32 = 0.0
+    pub pulse: f32 = 0.0
+}
+
+@derive(std.Json)
+pub struct Event {
+    pub on: bool = true
+    pub name: str = "Event"
+    pub scene: str = "event_fireworks"
+    /// manual, daily, yearly or once
+    pub repeat: str = "manual"
+    pub date: str = ""
+    pub time: str = "00:00"
+    pub seconds: i32 = 45
+    /// Seconds of on-screen countdown before the start.
+    pub countdown: i32 = 0
+    pub text: str = ""
+    /// Colour scheme while it runs. Empty keeps the current one.
+    pub theme: str = ""
+}
+
+@derive(std.Json)
+pub struct Updates { pub check: bool = true, pub repo: str = "FlukieL/bloodmilk" }
+
+@derive(std.Json)
+pub struct Settings {
+    pub output: Output = Output {}
+    pub perf: Perf = Perf {}
+    pub audio: AudioIn = AudioIn {}
+    pub look: Look = Look {}
+    pub themes: Vec<bloodmilk.theme.Theme> = []
+    pub playlists: Vec<Playlist> = [Playlist {}]
+    pub playlist: str = "All scenes"
+    pub auto: bool = true
+    pub transition: Transition = Transition {}
+    pub params: Vec<SceneParams> = []
+    pub layer: Layer = Layer {}
+    pub texts: Vec<Text> = []
+    pub browsers: Vec<Browser> = []
+    pub events: Vec<Event> = starter_events()
+    pub updates: Updates = Updates {}
+}
+
+pub fn starter_events() -> Vec<Event> {
+    [
+        Event { name: "Happy New Year", repeat: "yearly", date: "01-01", time: "00:00", seconds: 90, countdown: 10, text: "Happy New Year!", theme: "Gold" },
+        Event { name: "Happy Birthday", scene: "event_party", seconds: 45, text: "Happy Birthday!", theme: "Rainbow" },
+        Event { name: "Snowfall", scene: "event_snow", seconds: 60 },
+        Event { name: "Hearts", scene: "event_hearts", seconds: 30 },
+    ]
+}
+
+fn clamp_i(x: i32, lo: i32, hi: i32) -> i32 { std.num.clamp(x, lo, hi) }
+
+fn fix(x: f32, lo: f32, hi: f32) -> f32 {
+    if x.is_nan() { lo } else { std.f32.clamp(x, lo, hi) }
+}
+
+/// Brings hand-edited or damaged values back into range.
+pub fn Settings.tidy(mut s: Settings) {
+    s.output.width = clamp_i(s.output.width, 160, 8192)
+    s.output.height = clamp_i(s.output.height, 90, 8192)
+    if s.perf.fps != 0 { s.perf.fps = clamp_i(s.perf.fps, 10, 500) }
+    s.perf.scale = fix(s.perf.scale, 0.25, 2.0)
+    s.perf.trail_scale = fix(s.perf.trail_scale, 0.25, 1.0)
+    s.perf.sharpen = fix(s.perf.sharpen, 0.0, 1.0)
+    s.audio.main.gain = fix(s.audio.main.gain, 0.0, 20.0)
+    s.audio.layer.gain = fix(s.audio.layer.gain, 0.0, 20.0)
+    s.transition.seconds = fix(s.transition.seconds, 0.0, 30.0)
+    if s.playlists.is_empty() { s.playlists.push(Playlist {}) }
+    for p in mut s.playlists { p.seconds = fix(p.seconds, 2.0, 86400.0) }
+    for t in mut s.texts {
+        t.size = fix(t.size, 0.01, 1.0)
+        t.outline = fix(t.outline, 0.0, 20.0)
+    }
+    while s.browsers.len() > 8 { let _ = try s.browsers.pop() }
+    for b in mut s.browsers {
+        b.width = clamp_i(b.width, 16, 4096)
+        b.height = clamp_i(b.height, 16, 4096)
+        b.fps = clamp_i(b.fps, 1, 120)
+        b.scale = fix(b.scale, 0.01, 4.0)
+        while b.crop.len() < 4 { b.crop.push(0.0) }
+        for c in mut b.crop { c = fix(c, 0.0, 0.49) }
+    }
+    for e in mut s.events {
+        e.seconds = clamp_i(e.seconds, 1, 86400)
+        e.countdown = clamp_i(e.countdown, 0, 3600)
+    }
+}
+
+pub fn Settings.current_playlist(s: Settings) -> Playlist {
+    for p in s.playlists { if p.name == s.playlist { return p.clone() } }
+    s.playlists[0].clone()
+}
+
+pub fn Settings.theme_named(s: Settings, name: str) -> bloodmilk.theme.Theme {
+    for t in s.themes { if t.name == name { return t.clone() } }
+    let all = bloodmilk.theme.builtin()
+    for t in all { if t.name == name { return t.clone() } }
+    all[0].clone()
+}
+
+test "settings survive a round trip and old files" {
+    let s = Settings {}
+    let back = std.json.decode<Settings>(std.json.encode(s))?
+    assert std.json.encode(back) == std.json.encode(s)
+    let old = std.json.decode<Settings>("{\"perf\":{\"fps\":144},\"gone\":1}")?
+    assert old.perf.fps == 144 && old.perf.vsync && old.events.len() == 4
+}
+
+test "tidy repairs bad values" {
+    let s = std.json.decode<Settings>("{\"perf\":{\"fps\":-5,\"scale\":99},\"playlists\":[],\"browsers\":[{\"crop\":[2]}]}")?
+    s.tidy()
+    assert s.perf.fps == 10 && s.perf.scale == 2.0 && s.playlists.len() == 1
+    assert s.browsers[0].crop.len() == 4 && s.browsers[0].crop[0] < 0.5
+}

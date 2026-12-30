@@ -1,0 +1,63 @@
+namespace bloodmilk.theme
+
+// Colour schemes: five colours every scene draws from.
+
+@derive(std.Json, Eq)
+pub struct Theme { pub name: str = "", pub colors: Vec<str> = [] }
+
+priv fn make(name: str, a: str, b: str, c: str, d: str, e: str) -> Theme {
+    Theme { name: name.clone(), colors: [a.clone(), b.clone(), c.clone(), d.clone(), e.clone()] }
+}
+
+pub fn builtin() -> Vec<Theme> {
+    [
+        make("Bloodmilk", "#c4122f", "#ff5a4f", "#ffe9dc", "#7a0c2e", "#ff9e7a"),
+        make("Neon", "#ff2bd6", "#7a2bff", "#1fd1ff", "#2bffb1", "#ffe14d"),
+        make("Aurora", "#0bd18a", "#19b5fe", "#5b4bff", "#b14bff", "#8dffcf"),
+        make("Ember", "#ff3d00", "#ff9100", "#ffd54f", "#8e1600", "#ff6e40"),
+        make("Deep Sea", "#003f88", "#0096c7", "#48cae4", "#90f1ef", "#5e60ce"),
+        make("Synthwave", "#f72585", "#b5179e", "#7209b7", "#4361ee", "#4cc9f0"),
+        make("Forest", "#2d6a4f", "#74c69d", "#d8f3dc", "#95d500", "#1b4332"),
+        make("Gold", "#ffd700", "#fff3b0", "#e09f3e", "#9e2a2b", "#ffbe0b"),
+        make("Rainbow", "#ff004d", "#ffa300", "#00e436", "#29adff", "#a94bff"),
+        make("Mono", "#ffffff", "#9aa0a6", "#e8eaed", "#5f6368", "#bdc1c6"),
+    ]
+}
+
+fn nibble(c: u8) -> Option<u32> {
+    if c >= '0' && c <= '9' { return .Some((c - '0').to_u32()) }
+    if c >= 'a' && c <= 'f' { return .Some((c - 'a').to_u32() + 10) }
+    if c >= 'A' && c <= 'F' { return .Some((c - 'A').to_u32() + 10) }
+    .None
+}
+
+/// "#rrggbb" as 0..1 values; anything else is white.
+pub fn rgb(hex: str) -> [f32; 3] {
+    let out: [f32; 3] = [1.0; 3]
+    if hex.len() != 7 || hex.byte(0) != '#' { return out }
+    for i in 0..3 {
+        let .Some(hi) = nibble(hex.byte(i * 2 + 1)) else { return [1.0; 3] }
+        let .Some(lo) = nibble(hex.byte(i * 2 + 2)) else { return [1.0; 3] }
+        out[i] = (hi * 16 + lo).to_f32() / 255.0
+    }
+    out
+}
+
+/// The palette as 5 rgba groups. Short themes repeat their colours.
+pub fn flat(t: Theme) -> Vec<f32> {
+    let out: Vec<f32> = []
+    for i in 0..5 {
+        let c = if t.colors.is_empty() { rgb("") } else { rgb(t.colors[i % t.colors.len()]) }
+        out.push(c[0])
+        out.push(c[1])
+        out.push(c[2])
+        out.push(1.0)
+    }
+    out
+}
+
+test "colours" {
+    assert rgb("#ff0080")[0] == 1.0 && rgb("#ff0080")[1] == 0.0 && rgb("#FF0080")[2] > 0.5
+    assert rgb("red")[1] == 1.0 && rgb("#12345g")[0] == 1.0
+    for t in builtin() { assert t.colors.len() == 5 && flat(t).len() == 20 }
+}

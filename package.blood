@@ -1,0 +1,17 @@
+Package {
+    name: "bloodmilk"
+    version: "0.1.0"
+    entry: "bloodmilk.main"
+    toolchain: "0.0.28"
+    src: "src"
+    windows: Windows { icon: "packaging/bloodmilk.ico", product: "Bloodmilk", description: "Bloodmilk music visualizer", company: "Bloodmilk", copyright: "Bloodmilk contributors" }
+    ffi: Ffi {
+        symbols: ["bm_*"]
+        windows: Link {
+            // Built from native/src by tools/native.ps1.
+            lib_dirs: ["native/lib"]
+            libs: ["bloodmilk_native", "advapi32", "bcrypt", "coremessaging", "d2d1", "d3d11", "dwmapi", "dwrite", "ole32", "oleaut32", "shell32", "user32", "version", "windowsapp", "windowscodecs", "winhttp", "gdi32"]
+            ld_flags: ["-Wl,/SUBSYSTEM:WINDOWS"]
+        }
+    }
+}

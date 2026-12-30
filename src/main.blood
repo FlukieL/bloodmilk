@@ -1,0 +1,201 @@
+namespace bloodmilk
+
+fn args() -> bloodmilk.app.Args needs { std.sys.Env } {
+    let out = bloodmilk.app.Args {}
+    let v = std.os.args()
+    let i: u64 = 0
+    while i < v.len() {
+        let value = if i + 1 < v.len() { v[i + 1].clone() } else { "" }
+        match v[i] {
+            "--data" => { out.data = value }
+            "--scene" => { out.scene = value }
+            "--transition" => { out.transition = value }
+            "--event" => { out.event = value }
+            "--shot" => { out.shot = value }
+            "--seconds" => { out.seconds = std.num.parse_f32(value) ?? 0.0 }
+            "--tour" => { out.tour = value }
+            "--demo" => { out.demo = true }
+            "--apply-update" => { out.update = value }
+            "--panel" => { out.panel = true }
+            "--check" => { out.check = true }
+            _ => {}
+        }
+        i += 1
+    }
+    out
+}
+
+fn say(text: str) needs { std.sys.Stdio } { std.sys.Stdio.eprintln(text) }
+
+pub fn main() -> u8 {
+    provide { std.sys.Host, bloodmilk.native.Audio, bloodmilk.native.Gpu, bloodmilk.native.Host } { run(args()) }
+}
+
+fn run(args: bloodmilk.app.Args) -> u8 needs { std.sys.Fs, std.sys.Clock, std.sys.Stdio, bloodmilk.native.Audio, bloodmilk.native.Gpu, bloodmilk.native.Host } {
+    let b: [u8; 4096] = [0; 4096]
+    let n = bloodmilk.native.Host.exe_dir(mut b)
+    let root = bloodmilk.native.text_of(b, n).replace("\\", "/")
+    let portable = std.sys.Fs.exists("$root/portable.txt") ?? false
+    let m = bloodmilk.native.Host.appdata_dir(mut b)
+    let home = bloodmilk.native.text_of(b, m).replace("\\", "/")
+    let data = if !args.data.is_empty() { args.data.clone() } else if portable { "$root/data" } else { "$home/Bloodmilk" }
+    bloodmilk.native.Host.clean_old(root)
+
+    let lib = bloodmilk.scenes.Library.open(root, data) catch { _ => {
+        say("Bloodmilk could not read its files in $root")
+        return 2
+    } }
+    let set = bloodmilk.config.Settings {}
+    let text = std.sys.Fs.read_text("$data/settings.json") ?? ""
+    if !text.is_empty() {
+        set = std.json.decode<bloodmilk.config.Settings>(text) catch { _ => {
+            // Keep the unreadable file so nothing is lost.
+            let _ = try std.sys.write_text("$data/settings.broken.json", text)
+            bloodmilk.config.Settings {}
+        } }
+    }
+    set.tidy()
+    if bloodmilk.native.Host.start("Bloodmilk", data.replace("/", "\\"), "$root/assets/ui".replace("/", "\\"), set.output.width, set.output.height) != 0
+        || bloodmilk.native.Gpu.init(set.output.adapter, if set.perf.vsync { 1 } else { 0 }, if set.perf.nvidia { 1 } else { 0 }) != 0 {
+        say(bloodmilk.native.error())
+        return 3
+    }
+    let pipes = bloodmilk.gfx.Pipes.load(lib) catch { bloodmilk.scenes.Bad { message } => {
+        say(message)
+        return 4
+    } }
+    lib.scan()
+    if args.check {
+        let bad: u8 = 0
+        for s in lib.scenes {
+            if !s.error.is_empty() {
+                bad = 1
+                say("${s.id}: ${s.error}")
+            }
+        }
+        say("checked ${lib.scenes.len()} files")
+        bloodmilk.native.Gpu.shutdown()
+        bloodmilk.native.Host.stop()
+        return bad
+    }
+
+    let a = bloodmilk.app.App {
+        set: set.clone(), lib, stage: bloodmilk.gfx.Stage.new(move pipes), main: bloodmilk.analysis.Analyzer.new(), side: bloodmilk.analysis.Analyzer.new(),
+        samples: Vec.filled(bloodmilk.analysis.FFT * 2, 0.0), cast: [], layer: [], effect: [],
+        palette: bloodmilk.theme.flat(set.theme_named(set.look.theme)), rng: std.rand.seeded(if args.tour.is_empty() { std.sys.Clock.now() } else { 1 }), portable, demo: args.demo,
+    }
+    a.apply(move set, true)
+    if !args.scene.is_empty() {
+        a.go(args.scene, true)
+        a.set.auto = false
+    }
+    if !args.transition.is_empty() { a.set.transition.modes = [args.transition.clone()] }
+    for i in 0..a.set.events.len() { if a.set.events[i].name == args.event { a.start_event(i.to_i64()) } }
+    // The first start opens the controls, so nobody has to guess the key.
+    if args.panel || (text.is_empty() && args.shot.is_empty() && args.tour.is_empty()) { a.show_panel(true) }
+    if args.shot.is_empty() && args.tour.is_empty() && a.set.updates.check { a.check_update() }
+    if !args.tour.is_empty() {
+        let _ = try std.sys.Fs.make_dir_all(args.tour)
+        a.set.auto = false
+        a.demo = true
+    }
+    if portable && !args.update.is_empty() {
+        a.install_portable(args.update)
+        if !a.quit { say("The update was not installed: ${bloodmilk.native.error()}") }
+    }
+    let code = a.loop_until_quit(args)
+    if a.dirty > 0.0 && args.tour.is_empty() { a.save() }
+    bloodmilk.native.Audio.close(0)
+    bloodmilk.native.Audio.close(1)
+    bloodmilk.native.Gpu.shutdown()
+    bloodmilk.native.Host.stop()
+    code
+}
+
+fn bloodmilk.app.App.loop_until_quit(mut a: bloodmilk.app.App, args: bloodmilk.app.Args) -> u8 needs { std.sys.Fs, std.sys.Clock, std.sys.Stdio, bloodmilk.native.Audio, bloodmilk.native.Gpu, bloodmilk.native.Host } {
+    let events: Vec<u8> = Vec.filled(1000000, 0)
+    let last = std.sys.Clock.now()
+    let next = last
+    let live: f32 = 0.0
+    let watch: f32 = 0.0
+    let total: f32 = 0.0
+    let frames: u64 = 0
+    let version: u64 = 0
+    let shot = false
+    let stop: u64 = 0
+    let stay: f32 = 0.0
+    let shown = false
+    while !a.quit {
+        let now = std.sys.Clock.now()
+        // After a stall, carry on from here instead of jumping.
+        let dt = std.f32.min((now - last).to_f32() / 1000000000.0, 0.1)
+        last = now
+        if dt > 0.0 { a.fps = bloodmilk.analysis.ease(a.fps, 1.0 / dt, 2.0, dt) }
+        total += dt
+        a.poll(mut events)
+        a.advance(dt)
+
+        let w: i32 = 0
+        let h: i32 = 0
+        let ready = bloodmilk.native.Gpu.begin(mut w, mut h)
+        if ready < 0 {
+            say(bloodmilk.native.error())
+            return 5
+        }
+        if !args.tour.is_empty() && !shown {
+            a.exhibit(stop)
+            shown = true
+            stay = 0.0
+        }
+        stay += dt
+        if ready == 1 {
+            a.draw(w, h, dt)
+            if !args.shot.is_empty() && total >= args.seconds && !shot {
+                let _ = bloodmilk.native.Gpu.capture(args.shot)
+                shot = true
+                a.quit = true
+            }
+            if shown && stay > (if args.seconds > 0.0 { args.seconds } else { 1.5 }) {
+                let _ = bloodmilk.native.Gpu.capture("${args.tour}/${a.lib.scenes[stop].id}.png")
+                shown = false
+                stop += 1
+                if stop >= a.lib.scenes.len() { a.quit = true }
+            }
+            if bloodmilk.native.Gpu.end() < 0 {
+                say(bloodmilk.native.error())
+                return 5
+            }
+            frames += 1
+            a.adapt()
+        }
+
+        live += dt
+        if a.panel && live > 0.1 {
+            live = 0.0
+            a.send_live()
+        }
+        watch += dt
+        if watch > 0.05 {
+            watch = 0.0
+            a.lib.poll_changes()
+            if a.lib.version != version {
+                version = a.lib.version
+                if a.panel { a.send_full() }
+            }
+        }
+        if a.dirty > 0.0 {
+            a.dirty -= dt
+            if a.dirty <= 0.0 { a.save() }
+        }
+
+        // Reflex paces frames itself. A minimised window idles at ten a second.
+        let fps: u64 = if ready == 0 { 10 } else { a.set.perf.fps.to_u64() }
+        if fps > 0 && (ready == 0 || !a.reflex) {
+            next += 1000000000 / fps
+            let t = std.sys.Clock.now()
+            if next > t + 200000 { std.sys.Clock.sleep(std.time.nanos(next - t)) } else if t > next + 100000000 { next = t }
+        }
+    }
+    if !args.shot.is_empty() || !args.tour.is_empty() { say("frames $frames in $total s, gpu ${bloodmilk.native.Gpu.ms()} ms, ${a.stage.w}x${a.stage.h}, reflex ${a.reflex}, beats ${a.main.beats}, bpm ${a.main.bpm}") }
+    0
+}

@@ -1,0 +1,182 @@
+'use strict';
+// The control panel. It edits a copy of the app's settings (src/config.blood)
+// and sends the whole document back after each change. Scene names and errors
+// come from shared files, so everything is added as text, never as HTML.
+const host = window.chrome && chrome.webview;
+const send = (cmd, extra) => host && host.postMessage(JSON.stringify({ cmd, ...extra }));
+const $ = id => document.getElementById(id);
+let full = null, S = null, live = {}, tab = 'Scenes', update = { state: '' }, timer = 0;
+
+function el(tag, props = {}, ...kids) {
+  const n = document.createElement(tag);
+  for (const [k, v] of Object.entries(props)) {
+    if (k.startsWith('on')) n.addEventListener(k.slice(2), v);
+    else if (k in n && k !== 'list') n[k] = v;
+    else n.setAttribute(k, v);
+  }
+  n.append(...kids.flat(9).filter(k => k !== null && k !== undefined && k !== false));
+  return n;
+}
+const changed = () => { clearTimeout(timer); timer = setTimeout(() => send('settings', { settings: S }), 60); };
+let serial = 0;
+function field(label, input, note, out) {
+  input.id = 'f' + ++serial;
+  return el('div', { className: 'field' }, el('label', { htmlFor: input.id }, label), input, out || el('span'), note && el('small', {}, note));
+}
+function range(label, o, k, min, max, step = 0.01, note, show = v => step >= 1 ? v : (+v).toFixed(2)) {
+  const out = el('output', {}, show(o[k]));
+  return field(label, el('input', { type: 'range', min, max, step, value: o[k], oninput: e => { o[k] = +e.target.value; out.textContent = show(o[k]); changed(); } }), note, out);
+}
+const percent = (label, o, k, min = 0, max = 1, note) => range(label, o, k, min, max, 0.01, note, v => Math.round(v * 100) + '%');
+const check = (label, o, k, note, then) => field(label, el('input', { type: 'checkbox', checked: o[k], onchange: e => { o[k] = e.target.checked; changed(); then && then(); } }), note);
+const text = (label, o, k, note, props = {}) => field(label, el('input', { type: 'text', value: o[k], spellcheck: false, onchange: e => { o[k] = e.target.value.trim(); changed(); props.then && props.then(); }, ...(props.placeholder ? { placeholder: props.placeholder } : {}) }), note);
+const number = (label, o, k, min, max, note) => field(label, el('input', { type: 'number', min, max, value: o[k], onchange: e => { const v = Math.round(+e.target.value) || min; o[k] = Math.min(max, Math.max(min, v)); e.target.value = o[k]; changed(); } }), note);
+const color = (label, o, k) => field(label, el('input', { type: 'color', value: o[k], oninput: e => { o[k] = e.target.value; changed(); } }));
+function pick(label, o, k, options, note, then) {
+  const s = el('select', { onchange: e => { const v = options[e.target.selectedIndex][0]; o[k] = v; changed(); then && then(v); } }, options.map(([v, t]) => el('option', { selected: v === o[k] }, t)));
+  if (!options.some(([v]) => v === o[k])) s.selectedIndex = -1;
+  return field(label, s, note);
+}
+const button = (label, onclick, props = {}) => el('button', { type: 'button', onclick, ...props }, label);
+const ofKind = k => full.scenes.filter(s => s.kind === k);
+const names = k => ofKind(k).map(s => [s.id, s.name]);
+const again = () => { changed(); draw(); };
+
+function sceneParams(id) {
+  const s = full.scenes.find(x => x.id === id);
+  if (!s || !s.params.length) return el('p', {}, 'This one has no sliders.');
+  let p = S.params.find(x => x.scene === id);
+  const values = p ? p.values : s.params.map(x => x.value);
+  s.params.forEach((x, i) => { if (values[i] === undefined) values[i] = x.value; });
+  const store = () => { if (!S.params.includes(p)) { p = { scene: id, values }; S.params.push(p); } };
+  return el('div', {}, s.params.map((x, i) => { const r = percent(x.name, values, i); r.addEventListener('input', store); return r; }),
+    button('Reset sliders', () => { S.params = S.params.filter(x => x.scene !== id); again(); }, { className: 'quiet' }));
+}
+const broken = list => list.filter(s => s.error).map(s => el('details', { className: 'card' }, el('summary', {}, s.name, el('small', {}, 'has an error')), el('div', {}, el('pre', {}, s.error))));
+const openCards = new Set();
+function card(key, title, sub, ...kids) {
+  return el('details', { className: 'card', open: openCards.has(key), ontoggle: e => e.target.open ? openCards.add(key) : openCards.delete(key) }, el('summary', {}, title, sub && el('small', {}, sub)), el('div', {}, kids));
+}
+function listTools(list, i) {
+  return el('div', { className: 'row' }, button('Duplicate', () => { list.splice(i + 1, 0, structuredClone(list[i])); again(); }), button('Remove', () => { list.splice(i, 1); again(); }, { className: 'quiet' }));
+}
+
+const pages = {
+  Scenes() {
+    const scenes = ofKind('scene');
+    return [el('h2', {}, 'Scenes'),
+      el('div', { className: 'scenes' }, scenes.map(s => el('button', { type: 'button', 'data-scene': s.id, className: (s.error ? 'bad ' : '') + (s.id === live.scene ? 'on' : ''), onclick: () => send('play', { id: s.id }) }, s.name, el('small', {}, s.user ? 'Yours' : s.author)))),
+      broken(scenes),
+      el('h2', {}, 'Sliders for ' + (scenes.find(s => s.id === live.scene) || { name: 'this scene' }).name), sceneParams(live.scene),
+      el('h2', {}, 'Add more'), el('p', {}, 'Drop a .glsl scene or transition file onto the picture window, or put it in one of these folders. Edits show up as soon as you save.'),
+      el('div', { className: 'row' }, button('Open scenes folder', () => send('folder', { id: 'scenes' })), button('Open transitions folder', () => send('folder', { id: 'transitions' })), button('Take screenshot', () => send('screenshot')), button('Open screenshots', () => send('folder', { id: 'screenshots' })))];
+  },
+  Playlists() {
+    const p = S.playlists.find(x => x.name === S.playlist) || S.playlists[0];
+    const uses = id => !p.scenes.length || p.scenes.includes(id);
+    return [el('h2', {}, 'Playlist'),
+      field('Playing', el('select', { onchange: e => { S.playlist = S.playlists[e.target.selectedIndex].name; again(); } }, S.playlists.map(x => el('option', { selected: x === p }, x.name)))),
+      el('div', { className: 'row' }, button('New playlist', () => { let n = 1, name; do name = 'Playlist ' + ++n; while (S.playlists.some(x => x.name === name)); S.playlists.push({ ...structuredClone(p), name }); S.playlist = name; again(); }), button('Delete', () => { S.playlists = S.playlists.filter(x => x !== p); S.playlist = S.playlists[0].name; again(); }, { disabled: S.playlists.length < 2, className: 'quiet' })),
+      field('Name', el('input', { type: 'text', value: p.name, onchange: e => { const v = e.target.value.trim(); if (v && !S.playlists.some(x => x !== p && x.name === v)) { p.name = v; S.playlist = v; } again(); } })),
+      range('Time per scene', p, 'seconds', 5, 300, 1, null, v => v + ' s'), check('Shuffle', p, 'shuffle'), check('Change on the beat', p, 'on_beat', 'Waits up to four seconds for a beat.'),
+      el('div', { className: 'checks' }, ofKind('scene').map(s => el('label', {}, el('input', { type: 'checkbox', checked: uses(s.id), onchange: e => { let l = ofKind('scene').map(x => x.id).filter(uses); l = e.target.checked ? [...l, s.id] : l.filter(x => x !== s.id); if (!l.length) { toast('A playlist needs at least one scene.'); e.target.checked = true; return; } p.scenes = l.length === ofKind('scene').length ? [] : l; changed(); } }), s.name))),
+      el('h2', {}, 'Transitions'), range('Length', S.transition, 'seconds', 0, 15, 0.1, null, v => (+v).toFixed(1) + ' s'),
+      el('p', {}, 'Ticked transitions are picked at random. With none ticked, all of them are used.'),
+      el('div', { className: 'checks' }, ofKind('transition').map(t => el('label', {}, el('input', { type: 'checkbox', checked: S.transition.modes.includes(t.id), onchange: e => { S.transition.modes = S.transition.modes.filter(x => x !== t.id); if (e.target.checked) S.transition.modes.push(t.id); changed(); } }), t.name))),
+      ofKind('transition').filter(t => t.params.length).map(t => card('t' + t.id, t.name, 'sliders', sceneParams(t.id))), broken(ofKind('transition'))];
+  },
+  Colours() {
+    const L = S.look, all = [...S.themes, ...full.themes];
+    return [el('h2', {}, 'Colour scheme'),
+      el('div', { className: 'themes' }, all.map(t => { const sw = el('span', { className: 'swatch' }); sw.style.background = `linear-gradient(90deg, ${t.colors.join(', ')})`; return el('button', { type: 'button', 'aria-pressed': t.name === L.theme, onclick: () => { L.theme = t.name; again(); } }, sw, t.name); })),
+      button('Make my own from this one', () => { const from = all.find(t => t.name === L.theme) || all[0]; let n = 1, name; do name = 'My scheme ' + n++; while (all.some(t => t.name === name)); S.themes.unshift({ name, colors: [...from.colors] }); L.theme = name; openCards.add('th' + name); again(); }),
+      S.themes.map((t, i) => card('th' + t.name, t.name, 'yours', el('div', { className: 'row' }, t.colors.map((c, k) => el('input', { type: 'color', value: c, 'aria-label': 'Colour ' + (k + 1), oninput: e => { t.colors[k] = e.target.value; changed(); } }))), button('Remove', () => { S.themes.splice(i, 1); if (L.theme === t.name) L.theme = 'Bloodmilk'; again(); }, { className: 'quiet' }))),
+      percent('Unify colours', L, 'strength', 0, 1, 'Repaints every scene with the scheme, even ones that ignore it.'),
+      el('h2', {}, 'Picture'), percent('Brightness', L, 'brightness', 0, 2), percent('Contrast', L, 'contrast', 0.5, 2), percent('Saturation', L, 'saturation', 0, 2), percent('Hue shift', L, 'hue'), percent('Glow', L, 'bloom', 0, 2), percent('Dark edges', L, 'vignette'), percent('Film grain', L, 'grain'), percent('Flash on beats', L, 'beat_flash')];
+  },
+  Text() {
+    return [el('h2', {}, 'Text and logos'), el('p', {}, 'Titles, names and pictures over the visuals. Drop a PNG or JPG onto the picture window to add a logo.'),
+      button('Add text', () => { openCards.add('x' + S.texts.length); S.texts.push({ on: true, text: 'Your text', image: '', font: 'Segoe UI', size: .08, weight: 700, italic: false, color: '#ffffff', scheme: false, opacity: 1, x: .5, y: .9, outline: 0, outline_color: '#000000', glow: .5, glow_color: '#c4122f', pulse: .15, wobble: 0, shimmer: 0, feed: false }); again(); }, { className: 'main' }), el('p'),
+      S.texts.map((t, i) => card('x' + i, t.image ? t.image.split(/[\\/]/).pop() : t.text || 'Empty', t.on ? '' : 'hidden', check('Show', t, 'on'),
+        t.image ? text('Picture file', t, 'image') : [field('Text', el('textarea', { rows: 2, value: t.text, oninput: e => { t.text = e.target.value; changed(); } })), text('Font', t, 'font', 'Any font installed on this PC.'), range('Weight', t, 'weight', 100, 900, 100), check('Italic', t, 'italic'), check('Use the colour scheme', t, 'scheme'), color('Colour', t, 'color')],
+        percent('Size', t, 'size', 0.02, 1), percent('Across', t, 'x'), percent('Down', t, 'y'), percent('Opacity', t, 'opacity'),
+        range('Outline', t, 'outline', 0, 12, 0.5), color('Outline colour', t, 'outline_color'), percent('Glow', t, 'glow', 0, 2), color('Glow colour', t, 'glow_color'),
+        percent('Pulse on beats', t, 'pulse'), percent('Wobble', t, 'wobble'), percent('Shimmer', t, 'shimmer'), check('Melt into the scene', t, 'feed', 'The scene drags the text along. Works in scenes with trails.'), listTools(S.texts, i)))];
+  },
+  Overlays() {
+    return [el('h2', {}, 'Browser overlays'), el('p', {}, 'Show a web page on top, such as chat, alerts or a now-playing widget. Pages with a transparent background need no key.'),
+      button('Add overlay', () => { openCards.add('b' + S.browsers.length); S.browsers.push({ on: true, name: 'Overlay', url: '', width: 1280, height: 720, fps: 30, muted: true, x: .5, y: .5, scale: 1, opacity: 1, key: 'none', key_color: '#00ff00', similarity: .12, softness: .08, spill: .1, crop: [0, 0, 0, 0], tint: 0, pulse: 0 }); again(); }, { className: 'main', disabled: S.browsers.length >= 8 }), el('p'),
+      S.browsers.map((b, i) => card('b' + i, b.name, b.on ? b.url : 'hidden', check('Show', b, 'on'), text('Name', b, 'name', null, { then: draw }), text('Address', b, 'url', 'Starts with https://, http:// or file:///', { placeholder: 'https://' }),
+        number('Page width', b, 'width', 16, 4096), number('Page height', b, 'height', 16, 4096), range('Frames per second', b, 'fps', 1, 60, 1), check('Mute the page', b, 'muted'),
+        percent('Across', b, 'x'), percent('Down', b, 'y'), percent('Width on screen', b, 'scale', 0.05, 2), percent('Opacity', b, 'opacity'),
+        pick('Remove background', b, 'key', [['none', 'Off, use page transparency'], ['color', 'A colour'], ['dark', 'Dark areas'], ['light', 'Light areas']], null, draw),
+        b.key === 'color' && [color('Background colour', b, 'key_color'), percent('Spill cleanup', b, 'spill', 0, .5)], b.key !== 'none' && [percent('Amount', b, 'similarity', 0, 1), percent('Edge softness', b, 'softness', 0, .5)],
+        ['left', 'top', 'right', 'bottom'].map((n, k) => percent('Crop ' + n, b.crop, k, 0, .49)), percent('Blend into scheme', b, 'tint'), percent('Pulse on beats', b, 'pulse'), listTools(S.browsers, i)))];
+  },
+  Events() {
+    return [el('h2', {}, 'Events'), el('p', {}, 'Start one at any time here or with the number keys 1 to 9 in the picture window. Press 0 to stop.'),
+      el('div', { className: 'row' }, S.events.map((e, i) => button(e.name, () => send('event', { index: i }))), button('Stop', () => send('stop_event'), { className: 'quiet' })), el('p'),
+      S.events.map((e, i) => card('e' + i, e.name, e.repeat === 'manual' ? 'starts by hand' : !e.on ? 'timer off' : `${e.repeat} ${e.repeat === 'daily' ? '' : e.date} ${e.time}`, text('Name', e, 'name', null, { then: draw }), pick('Effect', e, 'scene', names('event')),
+        pick('When', e, 'repeat', [['manual', 'Only when I start it'], ['daily', 'Every day'], ['yearly', 'Every year'], ['once', 'Once']], null, draw),
+        e.repeat !== 'manual' && [check('Timer on', e, 'on'), e.repeat !== 'daily' && text('Date', e, 'date', e.repeat === 'yearly' ? 'Month-day, such as 01-01' : 'Year-month-day, such as 2031-06-20'), text('Time', e, 'time', '24-hour, such as 23:59 or 23:59:30'), range('Countdown', e, 'countdown', 0, 60, 1, null, v => v + ' s')],
+        range('Lasts', e, 'seconds', 5, 600, 5, null, v => v + ' s'), text('Message', e, 'text'), pick('Colour scheme', e, 'theme', [['', 'Keep the current one'], ...[...S.themes, ...full.themes].map(t => [t.name, t.name])]), card('ep' + i, 'Effect sliders', '', sceneParams(e.scene)), listTools(S.events, i))),
+      button('Add event', () => { openCards.add('e' + S.events.length); S.events.push({ on: true, name: 'New event', scene: 'event_fireworks', repeat: 'manual', date: '', time: '20:00', seconds: 45, countdown: 0, text: '', theme: '' }); again(); }), broken(ofKind('event'))];
+  },
+  Audio() {
+    const source = (a, key) => { const o = [['0|', 'Whatever this PC is playing'], ...full.devices.filter(d => d.kind === 0).map(d => ['0|' + d.id, 'Playing on ' + d.name]), ['1|', 'Default microphone'], ...full.devices.filter(d => d.kind === 1).map(d => ['1|' + d.id, d.name])]; const box = { v: a.kind + '|' + a.id }; return pick('Source', box, 'v', o, null, v => { a.kind = +v[0]; a.id = v.slice(2); changed(); }); };
+    const meter = k => el('div', { className: 'meter' }, ['Bass', 'Mids', 'Treble', 'Volume'].flatMap((n, i) => [el('span', {}, n), el('progress', { max: 1.2, value: 0, 'data-meter': k + i, 'aria-label': n })]));
+    return [el('h2', {}, 'Main visuals'), source(S.audio.main), percent('Sensitivity', S.audio.main, 'gain', 0, 5), meter('m'),
+      el('h2', {}, 'Second layer'), el('p', {}, 'An extra visual on top with its own input, such as a microphone.'), check('Show the second layer', S.audio.layer, 'on'), source(S.audio.layer), percent('Sensitivity', S.audio.layer, 'gain', 0, 5), meter('l'),
+      pick('Visual', S.layer, 'scene', names('layer'), null, draw), percent('Opacity', S.layer, 'opacity'), check('Add light', S.layer, 'additive', 'Brightens the scene instead of covering it.'), sceneParams(S.layer.scene), broken(ofKind('layer')), button('Look for new devices', () => send('refresh'), { className: 'quiet' })];
+  },
+  Performance() {
+    const P = S.perf, O = S.output;
+    return [el('h2', {}, 'Speed'), pick('Frame rate', P, 'fps', [[24, '24'], [30, '30'], [60, '60'], [75, '75'], [90, '90'], [120, '120'], [144, '144'], [165, '165'], [240, '240'], [0, 'No limit']]), check('Match the display (VSync)', P, 'vsync', 'Prevents tearing. Also caps the frame rate at the display refresh rate.'),
+      percent('Render size', P, 'scale', 0.25, 2, 'Lower is faster. Above 100% is smoother and slower.'), percent('Trail detail', P, 'trail_scale', 0.25, 1), check('Lower the size when needed', P, 'adaptive', 'Drops the render size when the graphics card cannot keep up, then raises it again.'), percent('Sharpen', P, 'sharpen'), check('Glow pass', P, 'bloom'),
+      check('NVIDIA Reflex', P, 'nvidia', full.reflex ? 'Active. Keeps the picture closer to the sound.' : 'Needs a recent NVIDIA card. Turning it on may need a restart.'),
+      el('h2', {}, 'Window'), check('Full screen', O, 'fullscreen'), pick('Display', O, 'monitor', [[-1, 'The one the window is on'], ...Array.from({ length: full.monitors }, (_, i) => [i, 'Display ' + (i + 1)])]), check('Stay on top', O, 'topmost'),
+      number('Start width', O, 'width', 160, 8192), number('Start height', O, 'height', 90, 8192, 'Window size used the next time Bloodmilk starts.'), pick('Graphics card', O, 'adapter', [['', 'Automatic'], ...full.adapters.map(a => [a, a])], 'Changes after a restart.')];
+  },
+  About() {
+    const o = update.offer, m = { '': '', none: 'You have the latest version.', offline: 'GitHub could not be reached.', available: o && `Version ${o.version} is ready to install.`, downloading: 'Downloading. Bloodmilk restarts when it is done.', failed: 'The update did not install. Nothing was changed.' }[update.state];
+    return [el('h2', {}, 'Bloodmilk ' + full.version), el('p', {}, `${full.portable ? 'Portable version' : 'Installed version'}, drawing on ${full.gpu}.`),
+      el('h2', {}, 'Updates'), check('Check when Bloodmilk starts', S.updates, 'check'), el('div', { className: 'row' }, button('Check now', () => { update = { state: '' }; send('check_update'); }), o && update.state !== 'downloading' && button('Install and restart', () => send('install_update'), { className: 'main' })), el('p', {}, m || ''), o && o.notes && el('pre', {}, o.notes),
+      el('h2', {}, 'Keys in the picture window'), el('p', {}, 'F1 controls. F11 full screen. Space next. Left back. L automatic changes. T text. B overlays. 1 to 9 start events. 0 stops. F12 screenshot.'),
+      el('h2', {}, 'Start again'), el('p', {}, 'Puts every setting back, including text, overlays, events and playlists. Your scene files stay.'), button('Reset all settings', e => { if (e.target.dataset.sure) send('reset'); else { e.target.dataset.sure = 1; e.target.textContent = 'Press again to reset everything'; } })];
+  },
+};
+
+function draw() {
+  if (!full) return;
+  const page = $('page'), at = page.scrollTop, id = document.activeElement && document.activeElement.id;
+  serial = 0;
+  page.replaceChildren(...pages[tab]().flat(9).filter(Boolean));
+  page.scrollTop = at;
+  if (id && $(id)) $(id).focus();
+  $('tabs').replaceChildren(...Object.keys(pages).map(t => el('button', { type: 'button', role: 'tab', 'aria-selected': t === tab, onclick: () => { tab = t; draw(); page.scrollTop = 0; } }, t === 'About' && update.state === 'available' ? 'About (update)' : t)));
+  $('auto').setAttribute('aria-pressed', S.auto);
+}
+let toastTimer;
+function toast(t) { $('toast').textContent = t; $('toast').classList.add('show'); clearTimeout(toastTimer); toastTimer = setTimeout(() => $('toast').classList.remove('show'), 4500); }
+const span = s => s >= 86400 ? (s < 172800 ? '1 day' : Math.floor(s / 86400) + ' days') : s >= 3600 ? Math.floor(s / 3600) + ' h ' + Math.floor(s % 3600 / 60) + ' min' : s >= 60 ? Math.floor(s / 60) + ' min' : s + ' s';
+
+function receive(m) {
+  if (m.t === 'full') { full = m; S = m.settings; $('version').textContent = m.version; draw(); }
+  if (m.t === 'note') toast(m.text);
+  if (m.t === 'update') { update = m; draw(); }
+  if (m.t === 'live' && full) {
+    const moved = m.scene !== live.scene;
+    live = m;
+    const s = full.scenes.find(x => x.id === m.scene);
+    $('scene').textContent = s ? s.name : '';
+    $('left').textContent = m.left < 0 ? 'staying here' : `next in ${Math.ceil(m.left)} s`;
+    $('stats').textContent = `${Math.round(m.fps)} fps   GPU ${m.gpu_ms.toFixed(1)} ms   ${m.width} x ${m.height}` + (m.bpm ? `   ${Math.round(m.bpm)} bpm` : '') + (m.main_state === 3 ? '   Waiting for the audio device' : '');
+    $('event').textContent = m.event ? `Now: ${m.event}` : m.upcoming ? `${m.upcoming} in ${span(m.upcoming_in)}` : '';
+    for (const p of document.querySelectorAll('[data-meter]')) p.value = (p.dataset.meter[0] === 'm' ? m.main : m.layer)[+p.dataset.meter[1]];
+    if (moved && tab === 'Scenes') draw();
+  }
+}
+for (const b of document.querySelectorAll('[data-cmd]')) b.onclick = () => send(b.dataset.cmd);
+$('auto').onclick = () => { S.auto = !S.auto; $('auto').setAttribute('aria-pressed', S.auto); changed(); };
+if (host) { host.addEventListener('message', e => receive(e.data)); send('ready'); }
+window.receive = receive; // lets tools/ui-test.html drive the page without the app

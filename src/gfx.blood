@@ -1,0 +1,282 @@
+namespace bloodmilk.gfx
+
+// Decides every GPU pass in a frame. The native layer only knows how to run one.
+
+pub const SWAP: i32 = 0
+pub const F16: i32 = 1
+pub const R32: i32 = 3
+const FLOATS: u64 = 84
+
+/// Offsets into the uniform block in assets/shaders/common.glsl.
+pub struct Uniforms { pub f: Vec<f32> }
+pub const RES: u64 = 0
+pub const TIME: u64 = 4
+pub const AUDIO: u64 = 8
+pub const SLOW: u64 = 12
+pub const BEAT: u64 = 16
+pub const PAL: u64 = 20
+pub const PARAM: u64 = 40
+pub const SEED: u64 = 48
+pub const EXTRA: u64 = 52
+
+pub fn Uniforms.new() -> Uniforms { Uniforms { f: Vec.filled(FLOATS, 0.0) } }
+pub fn Uniforms.set(mut u: Uniforms, at: u64, a: f32, b: f32, c: f32, d: f32) {
+    u.f[at] = a
+    u.f[at + 1] = b
+    u.f[at + 2] = c
+    u.f[at + 3] = d
+}
+pub fn Uniforms.audio(mut u: Uniforms, a: bloodmilk.analysis.Analyzer, slot: u64) {
+    for i in 0..4 {
+        u.f[AUDIO + i] = a.fast[i]
+        u.f[SLOW + i] = a.slow[i]
+    }
+    u.set(BEAT, a.beat, (a.beats % 4096).to_f32(), (slot * 2).to_f32(), (slot * 2 + 1).to_f32())
+}
+
+/// A scene on stage, with its own feedback buffers and clock.
+pub struct Actor {
+    pub id: str
+    pub age: f32
+    pub length: f32
+    pub slot: u64
+    seed: [f32; 4]
+    feed: [i32; 2]
+    flip: u64
+    pub out: i32
+    w: i32
+    h: i32
+    tw: i32
+    th: i32
+}
+
+pub fn Actor.new(id: str, slot: u64, length: f32, mut rng: std.rand.Rng) -> Actor {
+    Actor {
+        id: id.clone(), age: 0.0, length, slot, feed: [0; 2], flip: 0, out: 0, w: 0, h: 0, tw: 0, th: 0,
+        seed: [rng.unit_f32(), rng.unit_f32(), rng.unit_f32(), rng.unit_f32()],
+    }
+}
+
+pub fn Actor.free(mut a: Actor) needs { bloodmilk.native.Gpu } {
+    for i in 0..2 {
+        bloodmilk.native.Gpu.free(a.feed[i])
+        a.feed[i] = 0
+    }
+    bloodmilk.native.Gpu.free(a.out)
+    a.out = 0
+}
+
+pub struct Pipes { blur: i32, grade: i32, text: i32, text_feed: i32, browser: i32, copy: i32, over: i32, add: i32 }
+
+pub fn Pipes.load(lib: bloodmilk.scenes.Library) -> Pipes needs { std.sys.Fs, bloodmilk.native.Host, bloodmilk.native.Gpu } fails { bloodmilk.scenes.Bad } {
+    Pipes {
+        blur: lib.engine_pipe("blur", F16, 0)?,
+        grade: lib.engine_pipe("grade", SWAP, 0)?, text: lib.engine_pipe("text", SWAP, 1)?,
+        text_feed: lib.engine_pipe("text", F16, 1)?, browser: lib.engine_pipe("browser", SWAP, 1)?,
+        copy: lib.engine_pipe("blit", F16, 0)?, over: lib.engine_pipe("blit", F16, 1)?, add: lib.engine_pipe("blit", F16, 2)?,
+    }
+}
+
+/// Text or a picture ready to draw. `key` tells when it must be made again.
+pub struct Sprite { pub key: str, pub tex: i32, pub w: i32, pub h: i32 }
+
+pub struct Stage {
+    pub pipes: Pipes
+    pub u: Uniforms
+    pub audio_tex: i32
+    pub audio_data: Vec<f32>
+    pub w: i32
+    pub h: i32
+    pub out_w: i32
+    pub out_h: i32
+    main: i32
+    bloom: [i32; 2]
+    pub sprites: Vec<Sprite>
+    pub frame: u64
+}
+
+pub fn Stage.new(move pipes: Pipes) -> Stage needs { bloodmilk.native.Gpu } {
+    Stage {
+        pipes, u: Uniforms.new(), audio_tex: bloodmilk.native.Gpu.data(512, 4, R32), audio_data: Vec.filled(2048, 0.0),
+        w: 0, h: 0, out_w: 0, out_h: 0, main: 0, bloom: [0; 2], sprites: [], frame: 0,
+    }
+}
+
+fn scaled(n: i32, k: f32) -> i32 { std.num.max((n.to_f32() * k + 0.5).to_i32(), 8) }
+
+/// Sets the output and render sizes for this frame.
+pub fn Stage.resize(mut s: Stage, out_w: i32, out_h: i32, scale: f32) needs { bloodmilk.native.Gpu } {
+    s.out_w = out_w
+    s.out_h = out_h
+    let w = std.num.min(scaled(out_w, scale), 8192)
+    let h = std.num.min(scaled(out_h, scale), 8192)
+    if w == s.w && h == s.h { return }
+    s.w = w
+    s.h = h
+    bloodmilk.native.Gpu.free(s.main)
+    s.main = bloodmilk.native.Gpu.target(w, h, F16)
+    for i in 0..2 {
+        bloodmilk.native.Gpu.free(s.bloom[i])
+        s.bloom[i] = bloodmilk.native.Gpu.target(scaled(w, 0.25), scaled(h, 0.25), F16)
+    }
+}
+
+priv fn Stage.pass(s: Stage, target: i32, pipe: i32, tex: [i32], w: i32, h: i32) needs { bloodmilk.native.Gpu } {
+    let _ = bloodmilk.native.Gpu.pass(target, pipe, tex, s.u.f, 0.0, 0.0, w.to_f32(), h.to_f32(), 0)
+}
+
+pub fn Stage.upload_audio(mut s: Stage, main: bloodmilk.analysis.Analyzer, layer: bloodmilk.analysis.Analyzer) needs { bloodmilk.native.Gpu } {
+    for i in 0..512 {
+        s.audio_data[i] = main.spectrum[i]
+        s.audio_data[512 + i] = main.wave[i]
+        s.audio_data[1024 + i] = layer.spectrum[i]
+        s.audio_data[1536 + i] = layer.wave[i]
+    }
+    let _ = bloodmilk.native.Gpu.upload_f32(s.audio_tex, s.audio_data)
+}
+
+pub fn Stage.clock(mut s: Stage, time: f32, dt: f32) {
+    s.u.f[TIME] = time
+    s.u.f[TIME + 1] = dt
+}
+
+/// Runs one scene into its own texture. `fed` sprites are drawn into the
+/// feedback, so the scene's motion carries them off.
+pub fn Stage.play(mut s: Stage, mut a: Actor, scene: bloodmilk.scenes.Scene, params: [f32], trail: f32,
+    texts: [bloodmilk.config.Text], audio: bloodmilk.analysis.Analyzer, dt: f32) needs { bloodmilk.native.Gpu } {
+    a.age += dt
+    if a.w != s.w || a.h != s.h {
+        bloodmilk.native.Gpu.free(a.out)
+        a.out = bloodmilk.native.Gpu.target(s.w, s.h, F16)
+        a.w = s.w
+        a.h = s.h
+    }
+    let tw = scaled(s.w, trail)
+    let th = scaled(s.h, trail)
+    if scene.feedback && (a.tw != tw || a.th != th || a.feed[0] == 0) {
+        // Keep the trails when the size changes.
+        s.u.set(EXTRA, 1.0, 0.0, 0.0, 0.0)
+        for i in 0..2 {
+            let old = a.feed[i]
+            a.feed[i] = bloodmilk.native.Gpu.target(tw, th, F16)
+            if old > 0 { s.pass(a.feed[i], s.pipes.copy, [old], tw, th) }
+            bloodmilk.native.Gpu.free(old)
+        }
+        a.tw = tw
+        a.th = th
+    }
+    for i in 0..8 { s.u.f[PARAM + i] = if i < params.len() { params[i] } else { 0.0 } }
+    s.u.set(SEED, a.seed[0], a.seed[1], a.seed[2], a.seed[3])
+    s.u.audio(audio, a.slot)
+    s.u.f[TIME + 2] = a.age
+    s.u.f[TIME + 3] = if a.length > 0.0 { std.f32.min(a.age / a.length, 1.0) } else { 0.0 }
+    let feed: i32 = 0
+    if scene.feedback && scene.warp > 0 {
+        s.u.set(RES, tw.to_f32(), th.to_f32(), tw.to_f32() / th.to_f32(), (s.frame % 1000000).to_f32())
+        let to = 1 - a.flip
+        s.pass(a.feed[to], scene.warp, [a.feed[a.flip], s.audio_tex], tw, th)
+        a.flip = to
+        feed = a.feed[to]
+        for i in 0..texts.len() {
+            if texts[i].on && texts[i].feed && i < s.sprites.len() { s.text(i, texts[i], feed, tw, th, 0.35, audio.beat) }
+        }
+    }
+    s.u.set(RES, s.w.to_f32(), s.h.to_f32(), s.w.to_f32() / s.h.to_f32(), (s.frame % 1000000).to_f32())
+    s.pass(a.out, scene.comp, [feed, s.audio_tex], s.w, s.h)
+}
+
+/// Shows one scene, or two joined by a transition's pipeline.
+pub fn Stage.mix(mut s: Stage, from: i32, to: i32, pipe: i32, params: [f32], amount: f32, main: bloodmilk.analysis.Analyzer) needs { bloodmilk.native.Gpu } {
+    s.u.audio(main, 0)
+    if to <= 0 || pipe <= 0 {
+        s.u.set(EXTRA, 1.0, 0.0, 0.0, 0.0)
+        s.pass(s.main, s.pipes.copy, [from], s.w, s.h)
+        return
+    }
+    for i in 0..8 { s.u.f[PARAM + i] = if i < params.len() { params[i] } else { 0.0 } }
+    s.u.f[TIME + 3] = amount
+    s.pass(s.main, pipe, [from, s.audio_tex, to], s.w, s.h)
+}
+
+/// Puts a layer or an event effect over the mixed picture.
+pub fn Stage.over(mut s: Stage, tex: i32, opacity: f32, additive: bool) needs { bloodmilk.native.Gpu } {
+    s.u.set(EXTRA, opacity, 0.0, 0.0, 0.0)
+    s.pass(s.main, if additive { s.pipes.add } else { s.pipes.over }, [tex], s.w, s.h)
+}
+
+pub fn Stage.finish(mut s: Stage, look: bloodmilk.config.Look, perf: bloodmilk.config.Perf) needs { bloodmilk.native.Gpu } {
+    if perf.bloom && look.bloom > 0.0 {
+        let bw = scaled(s.w, 0.25)
+        let bh = scaled(s.h, 0.25)
+        s.u.set(EXTRA, 1.0, 0.0, 0.55, 0.0)
+        s.pass(s.bloom[0], s.pipes.blur, [s.main], bw, bh)
+        s.u.set(EXTRA, 0.0, 1.0, -1.0, 0.0)
+        s.pass(s.bloom[1], s.pipes.blur, [s.bloom[0]], bw, bh)
+        s.u.set(EXTRA, 2.5, 0.0, -1.0, 0.0)
+        s.pass(s.bloom[0], s.pipes.blur, [s.bloom[1]], bw, bh)
+        s.u.set(EXTRA, 0.0, 2.5, -1.0, 0.0)
+        s.pass(s.bloom[1], s.pipes.blur, [s.bloom[0]], bw, bh)
+    }
+    let k = if perf.bloom { look.bloom } else { 0.0 }
+    s.u.set(RES, s.out_w.to_f32(), s.out_h.to_f32(), s.out_w.to_f32() / s.out_h.to_f32(), (s.frame % 1000000).to_f32())
+    s.u.set(EXTRA, k, look.strength, look.saturation, look.contrast)
+    s.u.set(EXTRA + 4, look.brightness, look.hue, look.vignette, look.grain)
+    s.u.set(EXTRA + 8, perf.sharpen, 0.0, look.beat_flash, 1.0)
+    s.pass(SWAP, s.pipes.grade, [s.main, s.bloom[1]], s.out_w, s.out_h)
+}
+
+/// Makes sprite `i` match the text, only doing work when something changed.
+pub fn Stage.prepare(mut s: Stage, i: u64, t: bloodmilk.config.Text) needs { bloodmilk.native.Gpu } {
+    while s.sprites.len() <= i { s.sprites.push(Sprite { key: "", tex: 0, w: 0, h: 0 }) }
+    let px = std.f32.max(t.size * s.out_h.to_f32(), 6.0)
+    let key = if t.image.is_empty() { "$px|${t.weight}|${t.italic}|${t.font}|${t.text}" } else { "image|${t.image}" }
+    if s.sprites[i].key == key { return }
+    let w: i32 = 0
+    let h: i32 = 0
+    let tex = if !t.image.is_empty() { bloodmilk.native.Gpu.image(t.image, mut w, mut h) }
+        else if t.text.trim().is_empty() { 0 }
+        else { bloodmilk.native.Gpu.text(t.text, t.font, px, t.weight, if t.italic { 1 } else { 0 }, mut w, mut h) }
+    bloodmilk.native.Gpu.free(s.sprites[i].tex)
+    s.sprites[i] = Sprite { key, tex: std.num.max(tex, 0), w, h }
+}
+
+pub fn Stage.text(mut s: Stage, i: u64, t: bloodmilk.config.Text, target: i32, tw: i32, th: i32, opacity: f32, beat: f32) needs { bloodmilk.native.Gpu } {
+    let tex = s.sprites[i].tex
+    if tex <= 0 || s.sprites[i].h < 1 { return }
+    // Text sprites are already output-sized; pictures are fitted to `size`.
+    let k = if t.image.is_empty() { th.to_f32() / s.out_h.to_f32() } else { t.size * th.to_f32() / s.sprites[i].h.to_f32() }
+    let grow = k * (1.0 + t.pulse * beat * 0.35)
+    let w = s.sprites[i].w.to_f32() * grow
+    let h = s.sprites[i].h.to_f32() * grow
+    let c = bloodmilk.theme.rgb(t.color)
+    let o = bloodmilk.theme.rgb(t.outline_color)
+    let g = bloodmilk.theme.rgb(t.glow_color)
+    let mode: f32 = if !t.image.is_empty() { 2.0 } else if t.scheme { 1.0 } else { 0.0 }
+    s.u.set(EXTRA, c[0], c[1], c[2], t.opacity * opacity)
+    s.u.set(EXTRA + 4, o[0], o[1], o[2], t.outline)
+    s.u.set(EXTRA + 8, t.glow, mode, t.wobble, t.shimmer)
+    s.u.set(EXTRA + 12, g[0], g[1], g[2], 0.0)
+    let pipe = if target == SWAP { s.pipes.text } else { s.pipes.text_feed }
+    let _ = bloodmilk.native.Gpu.pass(target, pipe, [tex], s.u.f, t.x * tw.to_f32() - w * 0.5, t.y * th.to_f32() - h * 0.5, w, h, 0)
+}
+
+pub fn key_mode(name: str) -> f32 {
+    match name { "color" => 1.0, "dark" => 2.0, "light" => 3.0, _ => 0.0 }
+}
+
+pub fn Stage.browser(mut s: Stage, slot: i32, b: bloodmilk.config.Browser, beat: f32) needs { bloodmilk.native.Gpu } {
+    let tex = bloodmilk.native.Gpu.browser(slot)
+    if tex <= 0 { return }
+    let grow = 1.0 + b.pulse * beat * 0.2
+    let cw = 1.0 - b.crop[0] - b.crop[2]
+    let ch = 1.0 - b.crop[1] - b.crop[3]
+    let full = b.scale * s.out_w.to_f32()
+    let w = full * cw * grow
+    let h = full * b.height.to_f32() / b.width.to_f32() * ch * grow
+    let c = bloodmilk.theme.rgb(b.key_color)
+    s.u.set(EXTRA, key_mode(b.key), b.similarity, b.softness, b.spill)
+    s.u.set(EXTRA + 4, c[0], c[1], c[2], b.opacity)
+    s.u.set(EXTRA + 8, b.crop[0], b.crop[1], b.crop[2], b.crop[3])
+    s.u.set(EXTRA + 12, b.tint, 0.0, 0.0, 0.0)
+    let _ = bloodmilk.native.Gpu.pass(SWAP, s.pipes.browser, [tex], s.u.f, b.x * s.out_w.to_f32() - w * 0.5, b.y * s.out_h.to_f32() - h * 0.5, w, h, 0)
+}

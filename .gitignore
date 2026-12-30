@@ -1,0 +1,9 @@
+/.tools/
+/build/
+/dist/
+*.obj
+*.pdb
+*.exe
+*.dll
+*.spv
+/native/lib/

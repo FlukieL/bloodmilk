@@ -1,0 +1,27 @@
+# Bloodmilk: notes for AI coding tools
+
+A Windows music visualizer in Blood, with a small C++ layer. Read [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the map and [docs/SCENES.md](docs/SCENES.md) before writing shaders.
+
+## Commands (PowerShell 7)
+
+- `tools/setup.ps1` once, to fetch the pinned tools into `.tools`.
+- `tools/build.ps1` builds into `build/app`, in seconds.
+- `tools/test.ps1` runs the Blood tests, compiles every shader and drives the real app. Run it before saying a change works. It opens windows for about a minute.
+- See a change: `build/app/Bloodmilk.exe --data build/testdata --demo --scene ID --seconds 3 --shot build/a.png`, then look at the picture. `--tour DIR` photographs everything, and `tools/contact-sheet.ps1` joins the pictures.
+- Always pass `--data` with a folder in `build`, so tests never touch the user's own settings.
+
+## Blood
+
+Blood is new and its compiler is pinned at 0.0.28. Do not guess syntax or library names. The guides are in `.tools/blood/share/blood/guide` (`traps.md` first) and every standard function is in `.tools/blood/share/blood/skill/std.sig`. Load the toolchain with `. ./tools/env.ps1`, then use `blood check`, `blood test` and `blood lint`.
+
+## Rules
+
+- Do as much as possible in Blood. Native code only wraps an API and makes no decisions.
+- A new native function needs three edits: `native/include/bm_native.h` (or `bm_audio.h`), `native/src`, and `src/native.blood`.
+- The uniform block is written twice, in `assets/shaders/common.glsl` and by offset in `src/gfx.blood`. Change both.
+- New setting: add a field with a default to `src/config.blood`, clamp it in `Settings.tidy`, and add a control in `assets/ui/panel.js`. Never rename a setting, since old files must keep loading.
+- New scene or transition: add one file to `assets/scenes` or `assets/transitions`. Nothing else needs to change.
+- File names of scenes and transitions are their ids and are saved in people's playlists. Do not rename them.
+- Colours in scenes come from `pal()`, so colour schemes work everywhere.
+- Panel text from files goes in as text, never as HTML.
+- Never use an update download whose SHA-256 has not been checked.

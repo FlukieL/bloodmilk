@@ -1,0 +1,98 @@
+namespace bloodmilk.schedule
+
+// When timed events run. Everything is worked out from the clock, with nothing
+// remembered, so starting the app just after midnight still joins the show.
+
+/// A local wall-clock moment.
+@derive(Copy, Eq, Show)
+pub struct Moment { pub year: i64, pub month: i64, pub day: i64, pub hour: i64, pub minute: i64, pub second: i64 }
+
+/// Days since 1970-01-01 in the Gregorian calendar.
+pub fn days(year: i64, month: i64, day: i64) -> i64 {
+    let y = if month <= 2 { year - 1 } else { year }
+    let era = (if y >= 0 { y } else { y - 399 }) / 400
+    let yoe = y - era * 400
+    let shifted = if month > 2 { month - 3 } else { month + 9 }
+    let doy = (153 * shifted + 2) / 5 + day - 1
+    era * 146097 + yoe * 365 + yoe / 4 - yoe / 100 + doy - 719468
+}
+
+pub fn Moment.seconds(m: Moment) -> i64 {
+    days(m.year, m.month, m.day) * 86400 + m.hour * 3600 + m.minute * 60 + m.second
+}
+
+fn numbers(s: str, sep: str) -> Vec<i64> {
+    let out: Vec<i64> = []
+    for part in s.trim().split(sep) { out.push(std.num.parse_i64(part.trim()) ?? -1) }
+    out
+}
+
+/// "HH:MM" or "HH:MM:SS" as seconds after midnight.
+pub fn parse_time(s: str) -> Option<i64> {
+    let n = numbers(s, ":")
+    if n.len() < 2 || n.len() > 3 { return .None }
+    let sec: i64 = if n.len() == 3 { n[2] } else { 0 }
+    if n[0] < 0 || n[0] > 23 || n[1] < 0 || n[1] > 59 || sec < 0 || sec > 59 { return .None }
+    .Some(n[0] * 3600 + n[1] * 60 + sec)
+}
+
+/// "MM-DD" or "YYYY-MM-DD" as (year or 0, month, day).
+pub fn parse_date(s: str) -> Option<(i64, i64, i64)> {
+    let n = numbers(s, "-")
+    if n.len() < 2 || n.len() > 3 { return .None }
+    let at: u64 = n.len() - 2
+    let year: i64 = if n.len() == 3 { n[0] } else { 0 }
+    if year < 0 || n[at] < 1 || n[at] > 12 || n[at + 1] < 1 || n[at + 1] > 31 { return .None }
+    .Some((year, n[at], n[at + 1]))
+}
+
+/// Seconds until the event's start. Negative while it runs. `.None` when it is
+/// over for good, manual, or its date or time cannot be read.
+pub fn until(repeat: str, date: str, time: str, length: i64, now: Moment) -> Option<i64> {
+    let .Some(tod) = parse_time(time) else { return .None }
+    let t = now.seconds()
+    let today = days(now.year, now.month, now.day)
+    let starts: Vec<i64> = []
+    if repeat == "daily" {
+        for d in 0..3 { starts.push((today + d.to_i64() - 1) * 86400 + tod) }
+    } else if repeat == "yearly" || repeat == "once" {
+        let .Some(when) = parse_date(date) else { return .None }
+        if repeat == "once" {
+            if when.0 == 0 { return .None }
+            starts.push(days(when.0, when.1, when.2) * 86400 + tod)
+        } else {
+            for y in 0..3 { starts.push(days(now.year + y.to_i64() - 1, when.1, when.2) * 86400 + tod) }
+        }
+    }
+    for s in starts { if t < s + length { return .Some(s - t) } }
+    .None
+}
+
+fn at(year: i64, month: i64, day: i64, hour: i64, minute: i64, second: i64) -> Moment {
+    Moment { year, month, day, hour, minute, second }
+}
+
+test "calendar days" {
+    assert days(1970, 1, 1) == 0
+    assert days(2000, 3, 1) == 11017
+    assert days(2028, 3, 1) - days(2028, 2, 28) == 2
+}
+
+test "new year counts down across the year change" {
+    assert until("yearly", "01-01", "00:00", 60, at(2030, 12, 31, 23, 59, 50)) == .Some(10)
+    assert until("yearly", "01-01", "00:00", 60, at(2031, 1, 1, 0, 0, 20)) == .Some(-20)
+    assert until("yearly", "01-01", "00:00", 60, at(2031, 1, 1, 0, 1, 0)) == .Some(365 * 86400 - 60)
+}
+
+test "daily and single events" {
+    assert until("daily", "", "23:59:30", 60, at(2030, 5, 2, 0, 0, 10)) == .Some(-40)
+    assert until("daily", "", "18:00", 30, at(2030, 5, 2, 17, 0, 0)) == .Some(3600)
+    assert until("once", "2030-05-02", "18:00", 30, at(2030, 5, 2, 18, 0, 30)) == .None
+    assert until("once", "05-02", "18:00", 30, at(2030, 5, 2, 17, 0, 0)) == .None
+    assert until("manual", "", "18:00", 30, at(2030, 5, 2, 17, 0, 0)) == .None
+}
+
+test "bad dates and times are refused" {
+    assert parse_time("25:00") == .None && parse_time("7") == .None && parse_time("07:05") == .Some(25500)
+    assert parse_date("13-01") == .None && parse_date("x") == .None && parse_date("2031-02-03") == .Some((2031, 2, 3))
+}

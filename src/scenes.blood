@@ -1,0 +1,258 @@
+namespace bloodmilk.scenes
+
+// Finds scene and transition files, reads their header, compiles them with glslang and keeps
+// the pipelines. docs/SCENES.md is the guide for people writing scenes.
+
+@derive(Copy, Eq)
+pub enum Kind { Scene, Layer, Event, Transition }
+
+@derive(std.Json)
+pub struct Param { pub name: str = "", pub value: f32 = 0.5 }
+
+pub struct Scene {
+    pub id: str
+    pub name: str
+    pub author: str
+    pub kind: Kind
+    pub feedback: bool
+    pub params: Vec<Param>
+    pub path: str
+    pub user: bool
+    pub error: str
+    pub warp: i32
+    pub comp: i32
+    pub stamp: i64
+}
+
+pub struct Library {
+    pub scenes: Vec<Scene>
+    pub root: str
+    pub data: str
+    priv common: str
+    pub vert: Vec<u8>
+    priv watch: u64
+    /// Goes up when anything changed, so the panel knows to refresh.
+    pub version: u64
+}
+
+fn after(line: str, key: str) -> Option<str> {
+    let head = "// $key:"
+    if line.starts_with(head) { .Some(line[head.len()..].trim()) } else { .None }
+}
+
+/// Reads the `// key: value` lines at the top of a scene file.
+pub fn parse(id: str, path: str, user: bool, source: str) -> Scene {
+    let s = Scene {
+        id: id.clone(), name: id.clone(), author: "", kind: .Scene, feedback: source.contains("vec4 warp("),
+        params: [], path: path.clone(), user, error: "", warp: 0, comp: 0, stamp: 0,
+    }
+    if source.contains("vec3 transition(") { s.kind = .Transition }
+    for raw in source.lines() {
+        let line = raw.trim()
+        if !line.starts_with("//") { break }
+        if after(line, "name") is .Some(v) && v.len() > 0 { s.name = v.clone() }
+        if after(line, "author") is .Some(v) { s.author = v.clone() }
+        if after(line, "kind") is .Some(v) {
+            if v == "layer" { s.kind = .Layer }
+            if v == "event" { s.kind = .Event }
+        }
+        if after(line, "param") is .Some(v) && s.params.len() < 8 {
+            let words = v.split(" ")
+            let last = words[words.len() - 1].clone()
+            let value: f32 = std.num.parse_f32(last) ?? -1.0
+            if value >= 0.0 && words.len() > 1 {
+                s.params.push(Param { name: v[0..(v.len() - last.len())].trim(), value: std.f32.min(value, 1.0) })
+            } else {
+                s.params.push(Param { name: v.clone(), value: 0.5 })
+            }
+        }
+    }
+    s
+}
+
+/// 64-bit FNV-1a, used to name cached shaders by their source.
+pub fn fnv(s: [u8]) -> u64 {
+    let h: u64 = 14695981039346656037
+    for b in s { h = (h ^ b.to_u64()).wrapping_mul(1099511628211) }
+    h
+}
+
+pub fn Library.open(root: str, data: str) -> Library needs { std.sys.Fs, bloodmilk.native.Host } fails { std.sys.IoError, std.Malformed } {
+    let common = std.sys.Fs.read_text("$root/assets/shaders/common.glsl")?
+    let _ = try std.sys.Fs.make_dir_all("$data/cache")
+    let _ = try std.sys.Fs.make_dir_all("$data/scenes")
+    let _ = try std.sys.Fs.make_dir_all("$data/transitions")
+    let lib = Library { scenes: [], root: root.clone(), data: data.clone(), common, vert: [], watch: 0, version: 0 }
+    let vert = std.sys.Fs.read_text("$root/assets/shaders/fullscreen.vert")?
+    lib.vert = lib.compile(vert, "vert") catch { Bad { message } => { fail std.Malformed { at: message.len() } } }
+    lib
+}
+
+pub struct Bad { pub message: str }
+
+/// GLSL to SPIR-V. Shaders shipped with the app come precompiled in its cache.
+pub fn Library.compile(lib: Library, source: str, stage: str) -> Vec<u8> needs { std.sys.Fs, bloodmilk.native.Host } fails { Bad } {
+    let name = "${fnv(source)}.$stage.spv"
+    let cached = "${lib.data}/cache/$name"
+    for p in ["${lib.root}/cache/$name", cached.clone()] {
+        let bytes = std.sys.Fs.read(p) ?? []
+        if bytes.len() > 20 { return bytes }
+    }
+    let input = "${lib.data}/cache/input.$stage"
+    std.sys.write_text(input, source) catch { _ => { fail Bad { message: "The shader cache folder cannot be written to." } } }
+    let out: [u8; 8192] = [0; 8192]
+    let n: i32 = 0
+    let cmd = "\"${lib.root}/tools/glslang.exe\" -V --target-env vulkan1.3 -S $stage \"$input\" -o \"$cached\""
+    let code = bloodmilk.native.Host.run(cmd, mut out, mut n)
+    if code != 0 {
+        let lines = ""
+        for l in bloodmilk.native.text_of(out, n).lines() {
+            if l.starts_with("ERROR") && !l.contains("compilation errors") && lines.len() < 1500 { lines.push("$l\n") }
+        }
+        if lines.is_empty() { lines = "The shader compiler could not run." }
+        fail Bad { message: lines }
+    }
+    std.sys.Fs.read(cached) catch { _ => { fail Bad { message: "The compiled shader could not be read." } } }
+}
+
+/// An engine pass from assets/shaders. Returns its pipeline.
+pub fn Library.engine_pipe(lib: Library, file: str, fmt: i32, blend: i32) -> i32 needs { std.sys.Fs, bloodmilk.native.Host, bloodmilk.native.Gpu } fails { Bad } {
+    let body = std.sys.Fs.read_text("${lib.root}/assets/shaders/$file.frag") catch { _ => { fail Bad { message: "$file.frag is missing." } } }
+    let spv = lib.compile("${lib.common}\n#line 1\n$body", "frag")?
+    let p = bloodmilk.native.Gpu.pipe(lib.vert, spv, fmt, blend)
+    if p < 0 { fail Bad { message: "$file: ${bloodmilk.native.error()}" } }
+    p
+}
+
+fn entry_head(entry: str) -> str {
+    if entry != "transition" { return "" }
+    "vec3 from(vec2 uv) { return texture(u_tex[0], uv).rgb; }\nvec3 to(vec2 uv) { return texture(u_tex[2], uv).rgb; }"
+}
+
+/// The engine guarantees the ends, so a transition cannot leave a jump.
+fn entry_main(entry: str) -> str {
+    if entry != "transition" { return "void main() { o_color = $entry(v_uv); }" }
+    "void main() { float t = PROGRESS; o_color = vec4(max(t <= 0.0 ? from(v_uv) : t >= 1.0 ? to(v_uv) : transition(v_uv, t), 0.0), 1.0); }"
+}
+
+priv fn Library.scene_pipe(lib: Library, source: str, entry: str) -> i32 needs { std.sys.Fs, bloodmilk.native.Host, bloodmilk.native.Gpu } fails { Bad } {
+    let spv = lib.compile("${lib.common}\n${entry_head(entry)}\n#line 1\n$source\n${entry_main(entry)}\n", "frag")?
+    let p = bloodmilk.native.Gpu.pipe(lib.vert, spv, 1, 0)
+    if p < 0 { fail Bad { message: bloodmilk.native.error() } }
+    p
+}
+
+fn stamp_of(path: str) -> i64 needs { std.sys.Fs } {
+    let s = std.sys.Fs.stat(path) catch { _ => { return 0 } }
+    s.modified.ns
+}
+
+/// Loads or reloads one file. A scene that stops compiling keeps its last good
+/// version on screen and reports the error.
+priv fn Library.load(mut lib: Library, id: str, path: str, user: bool) needs { std.sys.Fs, bloodmilk.native.Host, bloodmilk.native.Gpu } {
+    let source = std.sys.Fs.read_text(path) catch { _ => { return } }
+    let s = parse(id, path, user, source)
+    s.stamp = stamp_of(path)
+    let entry = if s.kind == .Transition { "transition" } else { "comp" }
+    if entry == "comp" && !source.contains("vec4 comp(") { s.error = "The file has no comp or transition function." }
+    if s.error.is_empty() {
+        s.comp = lib.scene_pipe(source, entry) catch { Bad { message } => { s.error = message.clone(); 0 } }
+    }
+    if s.error.is_empty() && s.feedback {
+        s.warp = lib.scene_pipe(source, "warp") catch { Bad { message } => { s.error = message.clone(); 0 } }
+    }
+    lib.version += 1
+    for i in 0..lib.scenes.len() {
+        if lib.scenes[i].id == id {
+            if s.error.is_empty() {
+                bloodmilk.native.Gpu.pipe_free(lib.scenes[i].comp)
+                bloodmilk.native.Gpu.pipe_free(lib.scenes[i].warp)
+            } else {
+                bloodmilk.native.Gpu.pipe_free(s.comp)
+                s.comp = lib.scenes[i].comp
+                s.warp = lib.scenes[i].warp
+                s.feedback = lib.scenes[i].feedback
+            }
+            lib.scenes[i] = move s
+            return
+        }
+    }
+    lib.scenes.push(move s)
+}
+
+fn files(dir: str) -> Vec<str> needs { std.sys.Fs } {
+    let out: Vec<str> = []
+    let all = std.sys.Fs.list(dir) catch { _ => { return [] } }
+    for e in all { if e.name.ends_with(".glsl") { out.push(e.name.clone()) } }
+    out.sort()
+    out
+}
+
+/// Adds new files. User scenes with a built-in's file name replace it.
+pub fn Library.scan(mut lib: Library) needs { std.sys.Fs, bloodmilk.native.Host, bloodmilk.native.Gpu } {
+    let dirs: Vec<(str, bool)> = [
+        ("${lib.root}/assets/scenes", false), ("${lib.root}/assets/transitions", false)
+        ("${lib.data}/scenes", true), ("${lib.data}/transitions", true)
+    ]
+    for d in dirs {
+        for f in files(d.0) {
+            let id = f[0..(f.len() - 5)].clone()
+            let path = "${d.0}/$f"
+            let known = false
+            for s in lib.scenes { if s.id == id && (s.path == path || s.user) { known = true } }
+            if !known { lib.load(id, path, d.1) }
+        }
+    }
+}
+
+/// Checks one file per call, so saving a scene shows up within a second or so.
+pub fn Library.poll_changes(mut lib: Library) needs { std.sys.Fs, bloodmilk.native.Host, bloodmilk.native.Gpu } {
+    if lib.scenes.is_empty() { return }
+    lib.watch = (lib.watch + 1) % lib.scenes.len()
+    if lib.watch == 0 { lib.scan() }
+    let id = lib.scenes[lib.watch].id.clone()
+    let path = lib.scenes[lib.watch].path.clone()
+    let user = lib.scenes[lib.watch].user
+    let now = stamp_of(path)
+    if now != 0 && now != lib.scenes[lib.watch].stamp { lib.load(id, path, user) }
+}
+
+pub fn Library.index(lib: Library, id: str) -> Option<u64> {
+    for i in 0..lib.scenes.len() { if lib.scenes[i].id == id { return .Some(i) } }
+    .None
+}
+
+pub fn Library.playable(lib: Library, i: u64, kind: Kind) -> bool {
+    lib.scenes[i].comp > 0 && lib.scenes[i].kind == kind
+}
+
+/// The ids a playlist can use, in its order.
+pub fn Library.pool(lib: Library, wanted: Vec<str>) -> Vec<str> {
+    let out: Vec<str> = []
+    for w in wanted { if lib.index(w) is .Some(i) && lib.playable(i, .Scene) { out.push(w.clone()) } }
+    if !out.is_empty() { return out }
+    for i in 0..lib.scenes.len() { if lib.playable(i, .Scene) { out.push(lib.scenes[i].id.clone()) } }
+    out
+}
+
+/// Copies a shared scene or transition file into the user's folder.
+pub fn Library.install(mut lib: Library, path: str) -> str needs { std.sys.Fs, bloodmilk.native.Host, bloodmilk.native.Gpu } fails { Bad } {
+    let source = std.sys.Fs.read_text(path) catch { _ => { fail Bad { message: "That file could not be read." } } }
+    let name = std.path.file_name(path) ?? ""
+    if !name.ends_with(".glsl") { fail Bad { message: "Only .glsl scene and transition files can be added." } }
+    let folder = if source.contains("vec3 transition(") { "transitions" } else if source.contains("vec4 comp(") { "scenes" }
+        else { fail Bad { message: "$name is not a Bloodmilk scene or transition." } }
+    let to = "${lib.data}/$folder/$name"
+    if std.sys.Fs.exists(to) ?? false { fail Bad { message: "You already have a file called $name." } }
+    std.sys.write_text(to, source) catch { _ => { fail Bad { message: "$name could not be copied." } } }
+    lib.scan()
+    name
+}
+
+test "scene headers" {
+    let s = parse("x", "p", true, "// name: My Scene\n// kind: layer\n// param: Fade out 0.25\n// param: Plain\n\nvec4 comp(vec2 uv) {}\n// name: Late")
+    assert s.name == "My Scene" && s.kind == .Layer && !s.feedback
+    assert s.params.len() == 2 && s.params[0].name == "Fade out" && s.params[0].value == 0.25 && s.params[1].value == 0.5
+    assert parse("y", "p", true, "vec4 warp(vec2 uv) {}").feedback
+    assert parse("t", "p", true, "// name: T\nvec3 transition(vec2 uv, float t) {}").kind == .Transition
+}

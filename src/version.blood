@@ -1,0 +1,55 @@
+namespace bloodmilk.version
+
+// Semantic version order, as used by GitHub release tags.
+
+pub const CURRENT: str = "0.1.0-alpha"
+
+fn core(v: str) -> [i64; 3] {
+    let out: [i64; 3] = [0; 3]
+    let i: u64 = 0
+    for p in v.split("-")[0].split(".") {
+        if i < 3 { out[i] = std.num.parse_i64(p) ?? 0 }
+        i += 1
+    }
+    out
+}
+
+fn bare(tag: str) -> str {
+    let t = tag.trim()
+    if t.starts_with("v") { t[1..].clone() } else { t }
+}
+
+fn pre(v: str) -> str {
+    let at = v.find("-") ?? v.len()
+    if at < v.len() { v[(at + 1)..].clone() } else { "" }
+}
+
+/// True when tag `a` is a later version than `b`. A leading "v" is ignored.
+pub fn newer(a: str, b: str) -> bool {
+    let x = bare(a)
+    let y = bare(b)
+    let cx = core(x)
+    let cy = core(y)
+    for i in 0..3 { if cx[i] != cy[i] { return cx[i] > cy[i] } }
+    let px = pre(x)
+    let py = pre(y)
+    if px == py || px.is_empty() || py.is_empty() { return px.is_empty() && !py.is_empty() }
+    let ax = px.split(".")
+    let ay = py.split(".")
+    for i in 0..std.num.min(ax.len(), ay.len()) {
+        if ax[i] == ay[i] { continue }
+        let nx = std.num.parse_i64(ax[i]) ?? -1
+        let ny = std.num.parse_i64(ay[i]) ?? -1
+        if nx >= 0 && ny >= 0 { return nx > ny }
+        if nx >= 0 || ny >= 0 { return ny >= 0 } // words rank above numbers
+        return ax[i].cmp(ay[i]) is .Greater
+    }
+    ax.len() > ay.len()
+}
+
+test "release order" {
+    assert newer("v0.1.1", "0.1.0") && newer("0.10.0", "0.9.9") && !newer("0.1.0", "v0.1.0")
+    assert newer("0.1.0", "0.1.0-alpha") && !newer("0.1.0-alpha", "0.1.0")
+    assert newer("0.1.0-alpha.2", "0.1.0-alpha") && newer("0.1.0-alpha.10", "0.1.0-alpha.9")
+    assert newer("0.1.0-beta", "0.1.0-alpha.9") && !newer("junk", "0.1.0")
+}

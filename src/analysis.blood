@@ -1,0 +1,273 @@
+namespace bloodmilk.analysis
+
+// Turns raw stereo samples into what scenes react to. Pure code, no services.
+
+pub const FFT: u64 = 2048
+pub const BINS: u64 = 512
+const RATE: f32 = 48000.0
+
+/// One audio input's analysis state.
+pub struct Analyzer {
+    pub spectrum: Vec<f32>
+    pub wave: Vec<f32>
+    /// bass, mid, treble, volume: about 0..1, 1.5 at most
+    pub fast: [f32; 4]
+    pub slow: [f32; 4]
+    pub beat: f32
+    pub beats: u64
+    pub bpm: f32
+    pub level: f32
+    priv mean: [f32; 4]
+    priv peak: f32
+    priv wave_peak: f32
+    priv flux_mean: f32
+    priv last_bass: f32
+    priv since: f32
+    priv gaps: Vec<f32>
+    priv re: Vec<f32>
+    priv im: Vec<f32>
+    priv window: Vec<f32>
+    priv cos: Vec<f32>
+    priv sin: Vec<f32>
+}
+
+pub fn Analyzer.new() -> Analyzer {
+    let window: Vec<f32> = Vec.filled(FFT, 0.0)
+    let cos: Vec<f32> = Vec.filled(FFT / 2, 0.0)
+    let sin: Vec<f32> = Vec.filled(FFT / 2, 0.0)
+    let n: f32 = FFT.to_f32()
+    for i in 0..FFT { window[i] = 0.5 - 0.5 * std.f32.cos(6.2831853 * i.to_f32() / n) }
+    for i in 0..FFT / 2 {
+        let a: f32 = -6.2831853 * i.to_f32() / n
+        cos[i] = std.f32.cos(a)
+        sin[i] = std.f32.sin(a)
+    }
+    Analyzer {
+        spectrum: Vec.filled(BINS, 0.0), wave: Vec.filled(BINS, 0.0),
+        fast: [0.0; 4], slow: [0.0; 4], beat: 0.0, beats: 0, bpm: 0.0, level: 0.0,
+        mean: [0.0; 4], peak: 0.02, wave_peak: 0.05, flux_mean: 0.0, last_bass: 0.0, since: 10.0, gaps: [],
+        re: Vec.filled(FFT, 0.0), im: Vec.filled(FFT, 0.0), window, cos, sin,
+    }
+}
+
+/// Moves a value toward a target at `rate` per second, whatever the frame rate.
+pub fn ease(from: f32, to: f32, rate: f32, dt: f32) -> f32 {
+    from + (to - from) * (1.0 - std.f32.exp(-rate * dt))
+}
+
+fn fft(mut re: [f32], mut im: [f32], cos: [f32], sin: [f32]) {
+    let n = re.len()
+    let j: u64 = 0
+    for i in 1..n {
+        let bit = n >> 1
+        while (j & bit) != 0 {
+            j = j ^ bit
+            bit = bit >> 1
+        }
+        j = j ^ bit
+        if i < j {
+            let a = re[i]
+            re[i] = re[j]
+            re[j] = a
+            let b = im[i]
+            im[i] = im[j]
+            im[j] = b
+        }
+    }
+    let size: u64 = 2
+    while size <= n {
+        let half = size / 2
+        let step = n / size
+        let at: u64 = 0
+        while at < n {
+            for k in 0..half {
+                let c = cos[k * step]
+                let s = sin[k * step]
+                let p = at + k
+                let q = p + half
+                let tr = re[q] * c - im[q] * s
+                let ti = re[q] * s + im[q] * c
+                re[q] = re[p] - tr
+                im[q] = im[p] - ti
+                re[p] = re[p] + tr
+                im[p] = im[p] + ti
+            }
+            at += size
+        }
+        size = size * 2
+    }
+}
+
+/// Frequency at position `x` (0..1) of the logarithmic spectrum.
+pub fn bin_hz(x: f32) -> f32 { 35.0 * std.f32.pow(16000.0 / 35.0, x) }
+
+fn band(mag: [f32], lo: f32, hi: f32) -> f32 {
+    let a = (lo * FFT.to_f32() / RATE).to_u64()
+    let b = (hi * FFT.to_f32() / RATE).to_u64()
+    let sum: f32 = 0.0
+    for i in a..(b + 1) { sum += mag[i] * mag[i] }
+    std.f32.sqrt(sum)
+}
+
+/// `samples` is interleaved stereo, newest last, at least `FFT` frames.
+pub fn Analyzer.update(mut a: Analyzer, samples: [f32], gain: f32, dt: f32) {
+    let frames = samples.len() / 2
+    if frames < FFT { return }
+    let first = frames - FFT
+    let sum: f32 = 0.0
+    for i in 0..FFT {
+        let at = (first + i) * 2
+        let m = (samples[at] + samples[at + 1]) * 0.5 * gain
+        sum += m * m
+        a.re[i] = m * a.window[i]
+        a.im[i] = 0.0
+    }
+    a.level = std.f32.sqrt(sum / FFT.to_f32())
+    let quiet = a.level < 0.0004
+
+    a.update_wave(samples, first, gain, quiet, dt)
+    fft(mut a.re, mut a.im, a.cos, a.sin)
+    let half = FFT / 2
+    for i in 0..half {
+        a.re[i] = std.f32.sqrt(a.re[i] * a.re[i] + a.im[i] * a.im[i]) * 4.0 / FFT.to_f32()
+    }
+
+    // Loudness follows the listener's volume knob, so scale to the recent peak.
+    let top: f32 = 0.0
+    for i in 0..BINS {
+        let hz = bin_hz((i.to_f32() + 0.5) / BINS.to_f32())
+        let pos = hz * FFT.to_f32() / RATE
+        let k = pos.to_u64()
+        let f = pos - k.to_f32()
+        // Music falls off toward the treble; the tilt evens the picture out.
+        let v = (a.re[k] * (1.0 - f) + a.re[k + 1] * f) * std.f32.sqrt(hz / 200.0)
+        if v > top { top = v }
+        let shown = if quiet { 0.0 } else { std.f32.pow(std.f32.min(v / a.peak, 1.0), 0.6) }
+        let rate: f32 = if shown > a.spectrum[i] { 40.0 } else { 9.0 }
+        a.spectrum[i] = ease(a.spectrum[i], shown, rate, dt)
+    }
+    a.peak = std.f32.max(ease(a.peak, top, if top > a.peak { 20.0 } else { 0.25 }, dt), 0.002)
+
+    let raw: [f32; 4] = [band(a.re, 35.0, 150.0), band(a.re, 150.0, 2000.0), band(a.re, 2000.0, 12000.0), a.level]
+    for i in 0..4 {
+        a.mean[i] = ease(a.mean[i], raw[i], if raw[i] > a.mean[i] { 0.9 } else { 0.35 }, dt)
+        let v = if quiet { 0.0 } else { std.f32.min(raw[i] / std.f32.max(a.mean[i], 0.0002) * 0.5, 1.5) }
+        a.fast[i] = ease(a.fast[i], v, if v > a.fast[i] { 45.0 } else { 10.0 }, dt)
+        a.slow[i] = ease(a.slow[i], v, 1.6, dt)
+    }
+    a.update_beat(raw[0], quiet, dt)
+}
+
+priv fn Analyzer.update_wave(mut a: Analyzer, samples: [f32], first: u64, gain: f32, quiet: bool, dt: f32) {
+    // Start at a rising zero crossing so a steady tone stands still.
+    let start = first
+    for i in first..(first + FFT / 2) {
+        if samples[i * 2] < 0.0 && samples[i * 2 + 2] >= 0.0 {
+            start = i
+            break
+        }
+    }
+    let top: f32 = 0.0
+    for i in 0..BINS {
+        let at = (start + i * 2) * 2
+        let v = (samples[at] + samples[at + 1]) * 0.5 * gain
+        if v.abs() > top { top = v.abs() }
+        a.wave[i] = if quiet { 0.0 } else { std.f32.clamp(v / a.wave_peak, -1.0, 1.0) }
+    }
+    a.wave_peak = std.f32.max(ease(a.wave_peak, top, if top > a.wave_peak { 25.0 } else { 0.4 }, dt), 0.004)
+}
+
+priv fn Analyzer.update_beat(mut a: Analyzer, bass: f32, quiet: bool, dt: f32) {
+    a.since += dt
+    a.beat = a.beat * std.f32.exp(-6.0 * dt)
+    let rise = std.f32.max(bass - a.last_bass, 0.0)
+    a.last_bass = ease(a.last_bass, bass, 30.0, dt)
+    let hit = !quiet && a.since > 0.26 && rise > a.flux_mean * 2.6 + 0.002 && bass > a.mean[0] * 1.05
+    a.flux_mean = ease(a.flux_mean, rise, 2.0, dt)
+    if !hit { return }
+    if a.since < 1.5 {
+        a.gaps.push(a.since)
+        if a.gaps.len() > 24 { let _ = a.gaps.remove(0) ?? 0.0 }
+        a.bpm = tempo(a.gaps)
+    } else {
+        a.gaps.clear()
+    }
+    a.beat = 1.0
+    a.beats += 1
+    a.since = 0.0
+}
+
+/// Median beat gap as beats per minute folded into 70..180, 0 when unsure.
+pub fn tempo(gaps: [f32]) -> f32 {
+    if gaps.len() < 6 { return 0.0 }
+    let v = gaps.to_vec()
+    v.sort_by { a, b => if a < b { Ordering.Less } else if a > b { Ordering.Greater } else { Ordering.Equal } }
+    let bpm: f32 = 60.0 / v[v.len() / 2]
+    while bpm < 70.0 { bpm = bpm * 2.0 }
+    while bpm > 180.0 { bpm = bpm * 0.5 }
+    bpm
+}
+
+/// A synthetic 120 bpm track ending at `time` seconds, for tests and tours.
+pub fn demo(mut out: [f32], time: f64) {
+    let frames = out.len() / 2
+    for i in 0..frames {
+        let t = time - (frames - i).to_f64() / 48000.0
+        let b = ((t * 2.0) - std.f64.floor(t * 2.0)).to_f32() * 0.5
+        let bar = (t * 0.5 - std.f64.floor(t * 0.5)).to_f32()
+        let s = ((t * 220.0) - std.f64.floor(t * 220.0)).to_f32()
+        let low = ((t * 55.0) - std.f64.floor(t * 55.0)).to_f32()
+        let kick = std.f32.sin(6.2831853 * (50.0 * b + 6.0 * (1.0 - std.f32.exp(-b * 30.0)))) * std.f32.exp(-b * 11.0) * 0.8
+        let grit = std.f32.fract(std.f32.sin(i.to_f32() * 12.9898 + b * 78.233) * 43758.547) - 0.5
+        let hat = grit * std.f32.exp(-std.f32.fract(b * 4.0 + 0.5) * 9.0) * 0.12
+        let lead = std.f32.sin(6.2831853 * s * std.f32.floor(1.0 + bar * 4.0)) * 0.12
+        let bass = std.f32.sin(6.2831853 * low) * 0.12
+        out[i * 2] = kick + hat + lead + bass
+        out[i * 2 + 1] = kick + hat + lead * 0.6 + bass
+    }
+}
+
+fn tone(hz: f32, amp: f32, phase: u64) -> Vec<f32> {
+    let v: Vec<f32> = Vec.with_capacity(FFT * 2)
+    for i in 0..FFT {
+        let s = amp * std.f32.sin(6.2831853 * std.f32.fract(hz * (i + phase).to_f32() / RATE))
+        v.push(s)
+        v.push(s)
+    }
+    v
+}
+
+test "a tone peaks at its own place in the spectrum" {
+    let a = Analyzer.new()
+    let s = tone(1000.0, 0.3, 0)
+    for i in 0..60 { a.update(s, 1.0, 0.016) }
+    let best: u64 = 0
+    for i in 0..BINS { if a.spectrum[i] > a.spectrum[best] { best = i } }
+    let hz = bin_hz((best.to_f32() + 0.5) / BINS.to_f32())
+    assert hz > 940.0 && hz < 1060.0
+    assert a.spectrum[best] > 0.8
+    assert a.fast[1] > a.fast[2]
+}
+
+test "silence settles to nothing" {
+    let a = Analyzer.new()
+    let s = tone(100.0, 0.5, 0)
+    for i in 0..30 { a.update(s, 1.0, 0.016) }
+    let z: Vec<f32> = Vec.filled(FFT * 2, 0.0)
+    for i in 0..200 { a.update(z, 1.0, 0.016) }
+    assert a.fast[0] < 0.01 && a.fast[3] < 0.01 && a.spectrum[40] < 0.01 && a.wave[10] == 0.0
+}
+
+test "kicks at 120 bpm are counted" {
+    let a = Analyzer.new()
+    let z: Vec<f32> = Vec.filled(FFT * 2, 0.0)
+    let quiet = tone(60.0, 0.01, 0)
+    let kick = tone(60.0, 0.6, 0)
+    for i in 0..600 {
+        // 50 updates a second, a kick every 25 updates
+        a.update(if i % 25 < 4 { kick.clone() } else { quiet.clone() }, 1.0, 0.02)
+    }
+    assert z.len() == FFT * 2
+    assert a.beats >= 20 && a.beats <= 26
+    assert a.bpm > 115.0 && a.bpm < 125.0
+}

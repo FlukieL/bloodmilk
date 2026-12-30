@@ -1,0 +1,65 @@
+namespace bloodmilk.panel
+
+// Messages between the app and assets/ui (the control panel page).
+
+@derive(std.Json)
+pub struct Command {
+    pub cmd: str = ""
+    pub id: str = ""
+    pub index: i64 = -1
+    pub settings: Option<bloodmilk.config.Settings> = .None
+}
+
+@derive(std.Json)
+pub struct SceneInfo { pub id: str, pub name: str, pub author: str, pub kind: str, pub user: bool, pub error: str, pub params: Vec<bloodmilk.scenes.Param> }
+
+@derive(std.Json)
+pub struct Device { pub kind: i32, pub id: str, pub name: str }
+
+/// Sent when the panel opens and whenever any of it changes.
+@derive(std.Json)
+pub struct Full {
+    pub t: str = "full"
+    pub version: str
+    pub portable: bool
+    pub gpu: str
+    pub adapters: Vec<str>
+    pub reflex: bool
+    pub monitors: i32
+    pub settings: bloodmilk.config.Settings
+    pub scenes: Vec<SceneInfo>
+    pub devices: Vec<Device>
+    pub themes: Vec<bloodmilk.theme.Theme>
+}
+
+/// Sent about ten times a second while the panel is open.
+@derive(std.Json)
+pub struct Live {
+    pub t: str = "live"
+    pub fps: f32
+    pub gpu_ms: f32
+    pub width: i32
+    pub height: i32
+    pub scale: f32
+    pub scene: str
+    pub left: f32
+    pub main: Vec<f32>
+    pub layer: Vec<f32>
+    pub main_state: i32
+    pub layer_state: i32
+    pub beat: f32
+    pub bpm: f32
+    pub event: str
+    pub upcoming: str
+    pub upcoming_in: i64
+}
+
+@derive(std.Json)
+pub struct Note { pub t: str = "note", pub text: str }
+
+@derive(std.Json)
+pub struct UpdateNote { pub t: str = "update", pub state: str, pub offer: Option<bloodmilk.update.Offer> = .None }
+
+pub fn kind_name(k: bloodmilk.scenes.Kind) -> str {
+    match k { .Scene => "scene", .Layer => "layer", .Event => "event", .Transition => "transition" }
+}

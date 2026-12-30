@@ -1,0 +1,85 @@
+// Drives the real app and its control panel through the WebView2 debugging port.
+// Run: node tests/app-test.mjs   (needs tools/build.ps1 first; takes under a minute)
+// Pictures of every step land in build/app-test/pictures.
+import { spawn } from 'node:child_process';
+import { mkdirSync, rmSync, writeFileSync, readFileSync, readdirSync, copyFileSync, existsSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
+
+const root = resolve(import.meta.dirname, '..'), out = join(root, 'build/app-test'), data = join(out, 'data'), pics = join(out, 'pictures');
+rmSync(out, { recursive: true, force: true });
+mkdirSync(data, { recursive: true }); mkdirSync(pics);
+writeFileSync(join(data, 'settings.json'), JSON.stringify({ updates: { check: false }, auto: false, events: [] }));
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const port = 9333;
+const app = spawn(join(root, 'build/app/Bloodmilk.exe'), ['--data', data, '--scene', 'plasma_veins', '--panel', '--demo'], { env: { ...process.env, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${port}` }, stdio: 'inherit' });
+let exited = null; app.on('exit', c => exited = c);
+
+let failed = 0;
+const ok = (name, good, extra = '') => { if (!good) failed++; console.log(`${good ? 'pass' : 'FAIL'}  ${name}${extra !== '' ? '  ' + extra : ''}`); };
+async function until(f, ms = 5000) { const end = Date.now() + ms; let v; while (Date.now() < end) { try { v = await f(); if (v) return v; } catch {} await sleep(100); } return v; }
+
+try {
+  const target = await until(async () => (await (await fetch(`http://127.0.0.1:${port}/json`)).json()).find(t => t.url.includes('panel.bloodmilk.example')), 15000);
+  if (!target) throw new Error('the panel did not open');
+  const ws = new WebSocket(target.webSocketDebuggerUrl);
+  await new Promise(r => ws.onopen = r);
+  let n = 0; const wait = new Map(), errors = [];
+  ws.onmessage = e => { const m = JSON.parse(e.data); if (m.id) wait.get(m.id)(m); if (m.method === 'Runtime.exceptionThrown') errors.push(m.params.exceptionDetails.exception?.description || m.params.exceptionDetails.text); };
+  const cdp = (method, params = {}) => new Promise(r => { wait.set(++n, r); ws.send(JSON.stringify({ id: n, method, params })); });
+  const js = async code => { const r = await cdp('Runtime.evaluate', { expression: code, awaitPromise: true, returnByValue: true }); if (r.result.exceptionDetails) throw new Error(r.result.exceptionDetails.exception?.description); return r.result.result.value; };
+  const picture = async name => writeFileSync(join(pics, name + '.png'), Buffer.from((await cdp('Page.captureScreenshot')).result.data, 'base64'));
+  const saved = () => JSON.parse(readFileSync(join(data, 'settings.json'), 'utf8'));
+  const set = code => js(`(() => { ${code}; send('settings', { settings: S }); draw(); })()`);
+  const shot = async name => { const dir = join(data, 'screenshots'), had = existsSync(dir) ? readdirSync(dir) : []; await js(`send('screenshot')`); const f = await until(() => existsSync(dir) && readdirSync(dir).find(x => !had.includes(x))); await sleep(500); if (f) copyFileSync(join(dir, f), join(pics, name + '.png')); ok('screenshot ' + name, !!f); await sleep(700); };
+  await cdp('Runtime.enable');
+
+  ok('panel has the app state', await until(() => js('!!full && !!live.scene')));
+  ok('scenes listed', await js('full.scenes.length') >= 29, await js('full.scenes.length'));
+  for (const t of await js('Object.keys(pages)')) { await js(`tab = '${t}'; draw()`); await sleep(150); await picture('panel-' + t); ok('tab ' + t, await js(`document.querySelectorAll('#page > *').length > 1`)); }
+
+  await js(`tab = 'Scenes'; draw(); document.querySelector('[data-scene=neon_highway]').click()`);
+  ok('clicking a scene plays it', await until(() => js(`live.scene === 'neon_highway'`)));
+  await js(`tab = 'Colours'; draw(); [...document.querySelectorAll('.themes button')].find(b => b.textContent !== 'Bloodmilk').click()`);
+  ok('settings are saved', await until(() => saved().look?.theme !== 'Bloodmilk' && saved().look?.theme), saved().look?.theme);
+
+  const page = f => pathToFileURL(join(root, 'tests/pages', f)).href;
+  const base = await js(`(pages.Overlays().length, tab = 'Overlays', draw(), [...document.querySelectorAll('button')].find(b => b.textContent === 'Add overlay').click(), S.browsers.length)`);
+  ok('add overlay button', base === 1);
+  await set(`const b = S.browsers[0]; Object.assign(b, { url: '${page('clear.html')}', width: 800, height: 300, scale: .45, x: .25, y: .2 });
+    S.browsers.push({ ...b, name: 'Green', url: '${page('green.html')}', x: .75, y: .2, key: 'color' }, { ...b, name: 'Not keyed', url: '${page('green.html')}', x: .75, y: .75 })`);
+  await js(`tab = 'Text'; draw(); [...document.querySelectorAll('button')].find(b => b.textContent === 'Add text').click()`);
+  await set(`S.texts[0].text = 'BLOODMILK LIVE'; S.texts[0].x = .3; S.texts[0].scheme = true; S.texts[0].glow = 1; S.audio.layer.on = true; S.audio.layer.kind = 0; S.layer.scene = 'layer_halo'`);
+  await sleep(2500); await shot('overlays'); await picture('panel-text-open');
+  ok('cards draw their fields', await js(`['Text','Overlays'].every(t => { tab = t; draw(); return !document.body.textContent.includes('[object') && document.querySelectorAll('.card .field').length > 10; })`)); await picture('panel-overlay-open');
+  ok('second layer listens', await until(() => js('live.layer.some(x => x > 0.05)')));
+
+  const at = new Date(Date.now() + 7000), hms = [at.getHours(), at.getMinutes(), at.getSeconds()].map(x => String(x).padStart(2, '0')).join(':');
+  await set(`S.browsers = []; S.texts = []; S.audio.layer.on = false; S.events = [{ on: true, name: 'Party', scene: 'event_fireworks', repeat: 'daily', date: '', time: '${hms}', seconds: 6, countdown: 5, text: 'Happy New Year!', theme: 'Gold' }]`);
+  ok('event is counted down to', await until(() => js(`live.upcoming === 'Party'`)));
+  await sleep(3000); await shot('countdown');
+  ok('timed event starts', await until(() => js(`live.event === 'Party'`), 8000)); await sleep(2500); await shot('event');
+  ok('timed event ends', await until(() => js(`live.event === ''`), 9000));
+  await js(`send('event', { index: 0 })`); ok('event starts by hand', await until(() => js(`live.event === 'Party'`)));
+  await js(`send('stop_event')`); ok('event stops by hand', await until(() => js(`live.event === ''`)));
+
+  const mine = join(data, 'scenes/my_test.glsl'), good = readFileSync(join(root, 'assets/scenes/lava_cells.glsl'), 'utf8').replace(/name: .*/, 'name: My test');
+  mkdirSync(join(data, 'scenes'), { recursive: true }); writeFileSync(mine, good);
+  ok('a new scene file appears', await until(() => js(`full.scenes.some(s => s.id === 'my_test' && s.user && !s.error)`), 8000));
+  writeFileSync(mine, good + '\nbroken here\n');
+  ok('a mistake is explained', await until(() => js(`(full.scenes.find(s => s.id === 'my_test') || {}).error`), 8000));
+  writeFileSync(mine, good); ok('fixing the file clears it', await until(() => js(`full.scenes.some(s => s.id === 'my_test' && !s.error)`), 8000));
+
+  await set(`S.perf.scale = .5`); ok('render size changes', await until(() => js('live.width > 0 && live.scale === .5')), await js('live.width + "x" + live.height'));
+  await set(`S.perf.scale = 1; S.output.fullscreen = true`); const small = await js('live.width'); ok('full screen', await until(() => js(`live.width > 1500`)), await js('live.width + "x" + live.height'));
+  await set(`S.output.fullscreen = false`); ok('back to a window', await until(() => js(`live.width < 1500`)));
+  for (const d of (await js('full.devices')).filter(d => d.kind === 0)) { await set(`S.audio.main = { on: true, kind: 0, id: ${JSON.stringify(d.id)}, gain: 1 }`); const st = await until(async () => { const s = await js('live.main_state'); return s === 2 && s; }, 2500); ok('listen to an output device', st === 2, 'state ' + await js('live.main_state')); }
+  await js(`send('reset')`); ok('reset', await until(() => js(`S.look.theme === 'Bloodmilk' && S.events.length === 4`)));
+  await js(`tab = 'Events'; openCards.add('e0'); draw()`); await sleep(200); await picture('panel-events-open');
+  ok('no script errors in the panel', errors.length === 0, errors.join('\n'));
+  ok('frame rate', await js('live.fps') > 50, Math.round(await js('live.fps')) + ' fps');
+} catch (e) { ok('run', false, e.stack); }
+ok('app still running', exited === null);
+app.kill();
+console.log(failed ? `${failed} failed` : 'all passed');
+process.exit(failed ? 1 : 0);

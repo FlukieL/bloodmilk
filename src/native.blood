@@ -1,0 +1,72 @@
+namespace bloodmilk.native
+
+// The C ABI in native/include. Every function there documents its own rules.
+
+pub extern service Audio {
+    fn refresh() -> i32 = "bm_audio_refresh"
+    fn device_kind(index: i32) -> i32 = "bm_audio_device_kind"
+    fn device_id(index: i32, mut out: [u8]) -> i32 = "bm_audio_device_id"
+    fn device_name(index: i32, mut out: [u8]) -> i32 = "bm_audio_device_name"
+    fn open(slot: i32, kind: i32, id: [u8]) -> i32 = "bm_audio_open"
+    fn close(slot: i32) = "bm_audio_close"
+    fn state(slot: i32) -> i32 = "bm_audio_state"
+    fn latest(slot: i32, mut out: [f32]) -> i32 = "bm_audio_latest"
+}
+
+pub extern service Gpu {
+    fn init(adapter: [u8], vsync: i32, nvidia: i32) -> i32 = "bm_gpu_init"
+    fn shutdown() = "bm_gpu_shutdown"
+    fn name(mut out: [u8]) -> i32 = "bm_gpu_name"
+    fn adapters(mut out: [u8]) -> i32 = "bm_gpu_adapters"
+    fn set_vsync(on: i32) -> i32 = "bm_gpu_set_vsync"
+    fn set_reflex(on: i32, min_interval_us: u32) -> i32 = "bm_gpu_set_reflex"
+    fn ms() -> f32 = "bm_gpu_ms"
+    fn target(w: i32, h: i32, fmt: i32) -> i32 = "bm_tex_target"
+    fn data(w: i32, h: i32, fmt: i32) -> i32 = "bm_tex_data"
+    fn free(id: i32) = "bm_tex_free"
+    fn upload_f32(id: i32, data: [f32]) -> i32 = "bm_tex_upload_f32"
+    fn pipe(vert: [u8], frag: [u8], fmt: i32, blend: i32) -> i32 = "bm_pipe_create"
+    fn pipe_free(id: i32) = "bm_pipe_free"
+    fn begin(mut w: i32, mut h: i32) -> i32 = "bm_frame_begin"
+    fn pass(target: i32, pipe: i32, tex: [i32], uniforms: [f32], x: f32, y: f32, w: f32, h: f32, clear: i32) -> i32 = "bm_pass"
+    fn end() -> i32 = "bm_frame_end"
+    fn capture(path: [u8]) -> i32 = "bm_gpu_capture"
+    fn browser(slot: i32) -> i32 = "bm_browser_texture"
+    fn text(text: [u8], font: [u8], px: f32, weight: i32, italic: i32, mut w: i32, mut h: i32) -> i32 = "bm_text_texture"
+    fn image(path: [u8], mut w: i32, mut h: i32) -> i32 = "bm_image_texture"
+}
+
+pub extern service Host {
+    fn last_error(mut out: [u8]) -> i32 = "bm_last_error"
+    fn start(title: [u8], data: [u8], ui: [u8], w: i32, h: i32) -> i32 = "bm_host_start"
+    fn stop() = "bm_host_stop"
+    fn poll(mut out: [u8]) -> i32 = "bm_host_poll"
+    fn fullscreen(on: i32, monitor: i32) = "bm_host_fullscreen"
+    fn topmost(on: i32) = "bm_host_topmost"
+    fn monitors() -> i32 = "bm_host_monitors"
+    fn panel(show: i32) = "bm_panel_show"
+    fn send(json: [u8]) = "bm_panel_send"
+    fn browser_open(slot: i32, url: [u8], w: i32, h: i32, fps: i32, muted: i32) -> i32 = "bm_browser_open"
+    fn browser_close(slot: i32) = "bm_browser_close"
+    fn local_time(mut out: [i32]) = "bm_local_time"
+    fn exe_dir(mut out: [u8]) -> i32 = "bm_exe_dir"
+    fn appdata_dir(mut out: [u8]) -> i32 = "bm_appdata_dir"
+    fn run(cmd: [u8], mut out: [u8], mut len: i32) -> i32 = "bm_run"
+    fn launch(cmd: [u8]) -> i32 = "bm_launch"
+    fn open_folder(path: [u8]) -> i32 = "bm_open_folder"
+    fn fetch(id: i32, url: [u8], path: [u8]) -> i32 = "bm_fetch"
+    fn swap_files(src: [u8], dst: [u8]) -> i32 = "bm_swap_files"
+    fn clean_old(dir: [u8]) = "bm_clean_old"
+}
+
+/// The text a native call wrote into `buf`, or "" when it reported an error.
+pub fn text_of(buf: [u8], n: i32) -> str {
+    if n <= 0 { return "" }
+    std.text.from_utf8_lossy(buf[0..n.to_u64()])
+}
+
+pub fn error() -> str needs { Host } {
+    let b: [u8; 512] = [0; 512]
+    let n = Host.last_error(mut b)
+    text_of(b, n)
+}

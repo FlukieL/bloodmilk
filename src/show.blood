@@ -1,0 +1,68 @@
+namespace bloodmilk.show
+
+// Which scene plays next and how it arrives. Pure, so tests can drive it.
+
+/// One of `have`, limited to `chosen` when that leaves anything.
+pub fn pick_transition(have: Vec<str>, chosen: Vec<str>, mut rng: std.rand.Rng) -> str {
+    let ok: Vec<str> = []
+    for h in have { if chosen.contains(h) { ok.push(h.clone()) } }
+    let from = if ok.is_empty() { have.clone() } else { ok }
+    if from.is_empty() { return "" }
+    from[rng.below(from.len())].clone()
+}
+
+/// `pool` is what may play. Shuffle avoids an immediate repeat.
+pub fn next_scene(pool: Vec<str>, current: str, shuffle: bool, step: i64, mut rng: std.rand.Rng) -> Option<str> {
+    let n = pool.len()
+    if n == 0 { return .None }
+    let at: Option<u64> = .None
+    for i in 0..n { if pool[i] == current { at = .Some(i) } }
+    if n == 1 { return .Some(pool[0].clone()) }
+    if shuffle && step > 0 {
+        let k = rng.below(n)
+        if at is .Some(i) && i == k { k = (k + 1) % n }
+        return .Some(pool[k].clone())
+    }
+    let from: i64 = match at { .Some(i) => i.to_i64(), .None => if step > 0 { -1 } else { 0 } }
+    let m = n.to_i64()
+    .Some(pool[((from + step + m) % m).to_u64()].clone())
+}
+
+/// Whether an automatic change is due. With `on_beat` it waits for a beat, but
+/// quiet music cannot hold it up for more than four seconds.
+pub fn due(played: f32, seconds: f32, on_beat: bool, beat_now: bool) -> bool {
+    played >= seconds && (!on_beat || beat_now || played >= seconds + 4.0)
+}
+
+test "list order goes both ways and wraps" {
+    let r = std.rand.seeded(1)
+    let p: Vec<str> = ["a", "b", "c"]
+    assert next_scene(p, "a", false, 1, mut r) == .Some("b")
+    assert next_scene(p, "c", false, 1, mut r) == .Some("a")
+    assert next_scene(p, "a", false, -1, mut r) == .Some("c")
+    assert next_scene(p, "gone", false, 1, mut r) == .Some("a")
+    assert next_scene([], "a", false, 1, mut r) == .None
+}
+
+test "shuffle never repeats at once" {
+    let r = std.rand.seeded(7)
+    let p: Vec<str> = ["a", "b", "c"]
+    let cur = "a"
+    for i in 0..200 {
+        let n = next_scene(p, cur, true, 1, mut r) ?? ""
+        assert n != cur && n != ""
+        cur = n
+    }
+}
+
+test "changes wait for a beat but not for ever" {
+    assert !due(29.0, 30.0, true, true) && !due(31.0, 30.0, true, false)
+    assert due(31.0, 30.0, true, true) && due(34.0, 30.0, true, false) && due(30.0, 30.0, false, false)
+}
+
+test "only chosen transitions are used" {
+    let r = std.rand.seeded(3)
+    let have: Vec<str> = ["fade", "burn"]
+    for i in 0..50 { assert pick_transition(have, ["burn", "gone"], mut r) == "burn" }
+    assert pick_transition(have, ["gone"], mut r) != "" && pick_transition([], [], mut r) == ""
+}
