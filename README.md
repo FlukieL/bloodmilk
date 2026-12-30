@@ -2,39 +2,55 @@
 
 A music visualizer for Windows in the spirit of Milkdrop. It listens to whatever your PC is playing and draws it with Vulkan. Written in [Blood](https://blood-lang.org/).
 
-![Every scene, layer, event and transition in Bloodmilk](docs/preview.jpg)
+**[Download](https://github.com/FlukieL/bloodmilk/releases)** · **[Website](https://bloodmilk.lukeharper.co.uk)** · **[Make a scene](docs/SCENES.md)**
 
-**This is 0.1 alpha.** Expect rough edges.
+![Every scene in Bloodmilk](docs/preview.jpg)
+
+## What it does
+
+This is an alpha version. Expect rough edges.
 
 - 28 scenes, 3 overlay layers, 4 event effects and 10 transitions. Each is [one text file](docs/SCENES.md) you can edit live and share.
 - Reacts to any output or input device, with beat detection. A second layer can react to its own input, such as a microphone.
-- Colour schemes that apply to every scene, plus your own.
+- 10 colour schemes that apply to every scene, plus your own and random ones.
 - Text and logos, and web pages as overlays, with transparent pages or a colour, dark or light key.
-- Playlists with shuffle, timing and changes on the beat.
+- Playlists with shuffle, timing, changes on the beat, and tags that fill them for you.
 - Events by date, by time or by key: New Year fireworks with a countdown, birthdays, snow, hearts.
-- Frame rate, render size, automatic quality, sharpening, and NVIDIA Reflex where the card has it.
+- Runs at your display's own frame rate, with render size, automatic quality, sharpening, and NVIDIA Reflex where the card has it.
 
-## Install
+![The settings window](docs/settings.jpg)
 
-You need 64-bit Windows 10 (2004) or later and a graphics card with Vulkan 1.3.
+## Download
 
-**There are no downloads yet.** For now, [build it yourself](#build). Releases will have these files:
+You need 64-bit Windows 10 (2004) or later and a graphics card with Vulkan 1.3. Both files are on the [releases page](https://github.com/FlukieL/bloodmilk/releases).
 
 | Download | |
 | --- | --- |
 | `Bloodmilk-…-setup.exe` | Installs for your user. No administrator needed. |
 | `Bloodmilk-…-portable.zip` | Unzip anywhere you can write. Settings stay in its `data` folder. |
 
-The files are not code-signed yet, so Windows SmartScreen may warn about them. Both versions can update themselves from this repository's releases, and check each download against the SHA-256 GitHub publishes for it. Bloodmilk looks for a new version when it starts. Turn on **Update automatically** under **About** to have it downloaded too, and installed when you close Bloodmilk.
+### Windows warning
+
+The files are not code-signed yet, so Windows SmartScreen may warn about them. GitHub shows the SHA-256 of each file on the releases page if you want to check your download.
+
+### Updates
+
+Both versions can update themselves from this repository's releases, and check each download against the SHA-256 GitHub publishes for it. Bloodmilk looks for a new version when it starts. Turn on **Update automatically** under **About** to have it downloaded too, and installed when you close Bloodmilk.
 
 ## Use
 
-Play some music. The controls open on the first start, and with **F2** or a right-click after that. **F1** shows the hotkeys over the picture.
+### Start
+
+Play some music. The settings open on the first start, and with **F2** or a right-click after that. **F1** shows the hotkeys over the picture.
+
+For streaming, capture the Bloodmilk window in OBS with Window Capture or Game Capture.
+
+### Hotkeys
 
 | Key | |
 | --- | --- |
 | F1 | Show the hotkeys |
-| F2, Tab, right-click | Controls |
+| F2, Tab, right-click | Open or close the settings |
 | F11, double-click | Full screen |
 | Space, Backspace | Next scene, previous scene |
 | P | Pause or resume automatic changes |
@@ -49,27 +65,41 @@ Play some music. The controls open on the first start, and with **F2** or a righ
 | 1 to 9, 0 | Start an event, stop it |
 | F12 | Screenshot |
 
-Change any of them under **Keys** in the controls.
+Change any of them under **Keys** in the settings.
 
-**Playlists:** under **Scenes**, drag scenes from the list into the playlist, drag them into order, give it a name and save.
+### Playlists and tags
 
-**Tags:** every scene has tags such as calm, retro or trippy. Pick some above the scene list and press **Play these** for a playlist that follows them. Scenes you add later join it by themselves when they have one of its tags.
+Under **Scenes**, drag scenes from the list into the playlist, drag them into order, give it a name and save.
 
-**UI:** the settings window can be dark, light or follow Windows, take its colours from the visuals, open at startup, stay on top, and be made larger or smaller.
+Every scene has tags such as calm, retro or trippy. Pick some above the scene list and press **Play these** for a playlist that follows them. Scenes you add later join it by themselves when they have one of its tags.
 
-**Colours:** each playlist can keep one colour scheme, go through several, pick at random, or make up new colours, with every scene or on a timer. Beside a scene in the playlist you can also choose the scheme it always uses.
+### Colours
 
-**Text:** under **Text**, set **Shape** to follow the scene, and the words bend around what is on screen, such as the edge of the record or the sun. A circle and a moving wave work in every scene. Straight text can run as a marquee: pick a direction under **Marquee**, then its speed, and whether it repeats without a break. A marquee also loops along a shape, at full size however long the text is. Click the font to search every font installed on the PC, each shown in its own letters.
+Each playlist can keep one colour scheme, go through several, pick at random, or make up new colours, with every scene or on a timer. Beside a scene in the playlist you can also choose the scheme it always uses.
 
-**Second layer:** under **Audio**, **Only when it is loud** hides it until its input passes the level you set.
+### Text
 
-**Frame rate:** Bloodmilk follows your display. If it stays lower, look under **Performance**: it says so when NVIDIA's driver is set to limit it.
+Under **Text**, set **Shape** to follow the scene, and the words bend around what is on screen, such as the edge of the record or the sun. A circle and a moving wave work in every scene. Straight text can run as a marquee: pick a direction under **Marquee**, then its speed, and whether it repeats without a break. A marquee also loops along a shape, at full size however long the text is. Click the font to search every font installed on the PC, each shown in its own letters.
 
-For streaming, capture the Bloodmilk window in OBS with Window Capture or Game Capture.
+### Second layer
+
+Under **Audio**, **Only when it is loud** hides the second layer until its input passes the level you set.
+
+### The settings window
+
+It can be dark, light or follow Windows, take its colours from the visuals, open at startup, stay on top, and be made larger or smaller. It loads in the background so that it opens at once. That uses about 280 MB of memory, and you can turn it off under **UI**.
+
+### Frame rate
+
+Bloodmilk follows your display. If it stays lower, look under **Performance**: it says so when NVIDIA's driver is set to limit it.
+
+### Your files
 
 Settings, your scenes and screenshots are in `%APPDATA%\Bloodmilk`. Uninstalling leaves that folder.
 
-**Privacy:** sound is analysed in memory and never recorded or sent. The only connection Bloodmilk makes itself is the update check to GitHub, which you can turn off under About. Browser overlays load the pages you add.
+## Privacy
+
+Sound is analysed in memory and never recorded or sent. The only connection Bloodmilk makes itself is the update check to GitHub, which you can turn off under About. Browser overlays load the pages you add.
 
 ## Build
 
