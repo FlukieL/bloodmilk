@@ -35,11 +35,52 @@ try {
   await cdp('Runtime.enable');
 
   ok('panel has the app state', await until(() => js('!!full && !!live.scene')));
-  ok('scenes listed', await js('full.scenes.length') >= 29, await js('full.scenes.length'));
-  for (const t of await js('Object.keys(pages)')) { await js(`tab = '${t}'; draw()`); await sleep(150); await picture('panel-' + t); ok('tab ' + t, await js(`document.querySelectorAll('#page > *').length > 1`)); }
+  ok('scenes listed', await js('full.scenes.length') >= 45, await js('full.scenes.length'));
+  for (const t of await js('Object.keys(pages)')) { await js(`tab = '${t}'; draw()`); await sleep(150); await picture('panel-' + t); ok('tab ' + t, await js(`document.querySelectorAll('#page h2').length > 0`)); }
 
   await js(`tab = 'Scenes'; draw(); document.querySelector('[data-scene=neon_highway]').click()`);
   ok('clicking a scene plays it', await until(() => js(`live.scene === 'neon_highway'`)));
+  ok('every scene has a small picture', await until(() => js(`document.querySelectorAll('#library .item').length === document.querySelectorAll('#library img').length`)));
+  await js(`(() => { const f = document.getElementById('find'); f.value = 'neon'; f.dispatchEvent(new Event('input')); })()`);
+  ok('find narrows the list', await js(`document.querySelectorAll('#library .item').length`) === 2);
+  await js(`filter = ''; draw()`);
+
+  // Real mouse drags. The browser hands us the drag data, and we drop it.
+  await cdp('Input.setInterceptDrags', { enabled: true });
+  let dragged = null; ws.addEventListener('message', e => { const m = JSON.parse(e.data); if (m.method === 'Input.dragIntercepted') dragged = m.params.data; });
+  const middle = q => js(`(() => { const n = document.querySelector(${JSON.stringify(q)}); n.scrollIntoView({ block: 'nearest' }); const r = n.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2, h: r.height }; })()`);
+  const mouse = (type, p) => cdp('Input.dispatchMouseEvent', { type, x: p.x, y: p.y, button: 'left', buttons: type === 'mouseReleased' ? 0 : 1, clickCount: 1 });
+  const dragTo = async (from, to, dy = 0) => {
+    dragged = null; const a = await middle(from); await mouse('mousePressed', a); await mouse('mouseMoved', { x: a.x + 6, y: a.y + 6 }); await mouse('mouseMoved', { x: a.x + 20, y: a.y + 12 });
+    if (!await until(() => dragged, 2000)) throw new Error('no drag started from ' + from);
+    const b = await middle(to), at = { x: b.x, y: b.y + dy * b.h, data: dragged, modifiers: 0 };
+    for (const type of ['dragEnter', 'dragOver', 'drop']) await cdp('Input.dispatchDragEvent', { type, ...at });
+    await mouse('mouseReleased', b); await sleep(100);
+  };
+  const row = id => `#library .item:has([data-scene=${id}]) .play`, picked = () => js(`draft.scenes.join()`);
+  await dragTo(row('glass_cells'), '#zone'); await dragTo(row('vinyl_groove'), '#zone', .4); await dragTo(row('aurora_curtain'), '[data-pick=glass_cells]', -.4);
+  ok('scenes drag into the playlist', await picked() === 'aurora_curtain,glass_cells,vinyl_groove', await picked());
+  await dragTo('[data-pick=vinyl_groove] .grow', '[data-pick=aurora_curtain]', -.4);
+  ok('dragging changes the order', await picked() === 'vinyl_groove,aurora_curtain,glass_cells', await picked()); await picture('panel-playlist');
+  await cdp('Input.setInterceptDrags', { enabled: false });
+  await js(`(() => { const f = document.getElementById('draft-name'); f.value = 'Late night'; f.dispatchEvent(new Event('input')); document.getElementById('draft-save').click(); })()`);
+  ok('the playlist is saved', await until(() => { const s = saved(); return s.playlist === 'Late night' && s.playlists.find(p => p.name === 'Late night').scenes.join() === 'vinyl_groove,aurora_curtain,glass_cells'; }));
+
+  // Hotkeys. 'key' takes the same path as a key in the picture window.
+  const press = k => js(`send('key', { id: '${k}' })`);
+  await press('P'); ok('P resumes automatic changes', await until(() => js(`S.auto === true`))); await press('P'); ok('P pauses them', await until(() => js(`S.auto === false`)));
+  await js(`send('play', { id: 'spiral_galaxy' })`); await until(() => js(`live.scene === 'spiral_galaxy'`));
+  await press('Down'); await press('Right'); await press('Right');
+  ok('arrow keys move a slider', await until(() => js(`Math.abs((S.params.find(p => p.scene === 'spiral_galaxy') || { values: [] }).values[1] - .6) < .001`)));
+  await shot('slider-card'); await press('F1'); await sleep(300); await shot('help'); await press('F1');
+  await js(`tab = 'Keys'; draw(); document.querySelector('[data-action=next]').click()`);
+  await cdp('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: 'p', code: 'KeyP', windowsVirtualKeyCode: 80, modifiers: 0 }); await cdp('Input.dispatchKeyEvent', { type: 'keyUp', key: 'p', code: 'KeyP', windowsVirtualKeyCode: 80 });
+  ok('a hotkey can be changed, and a shared key moves', await until(() => js(`keyFor(full.actions.find(a => a.id === 'next')) === 'P' && keyFor(full.actions.find(a => a.id === 'auto')) === ''`)) && await until(() => saved().keys?.length === 2)); await picture('panel-keys-changed');
+  const was = await js('live.scene'); await press('P'); ok('the new key works', await until(() => js(`live.scene !== '${was}'`)));
+  await js(`S.keys = []; again()`);
+  ok('the frame rate follows the display', await js(`S.perf.fps === -1 && full.refresh > 20`), await js('full.refresh + " Hz, driver limit " + full.driver_limit'));
+  await js(`tab = 'About'; draw()`); ok('About links to GitHub', await js(`document.getElementById('website').textContent`) === 'github.com/FlukieL/bloodmilk');
+
   await js(`tab = 'Colours'; draw(); [...document.querySelectorAll('.themes button')].find(b => b.textContent !== 'Bloodmilk').click()`);
   ok('settings are saved', await until(() => saved().look?.theme !== 'Bloodmilk' && saved().look?.theme), saved().look?.theme);
 
@@ -77,7 +118,8 @@ try {
   await js(`send('reset')`); ok('reset', await until(() => js(`S.look.theme === 'Bloodmilk' && S.events.length === 4`)));
   await js(`tab = 'Events'; openCards.add('e0'); draw()`); await sleep(200); await picture('panel-events-open');
   ok('no script errors in the panel', errors.length === 0, errors.join('\n'));
-  ok('frame rate', await js('live.fps') > 50, Math.round(await js('live.fps')) + ' fps');
+  const rate = Math.min(await js('full.refresh'), await js('full.driver_limit') || 1e4);
+  ok('frame rate', await js('live.fps') > .8 * rate && await js('live.fps') < 1.1 * rate, Math.round(await js('live.fps')) + ' fps');
 } catch (e) { ok('run', false, e.stack); }
 ok('app still running', exited === null);
 app.kill();

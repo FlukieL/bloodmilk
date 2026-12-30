@@ -10,7 +10,7 @@ function Get-Mine($Dir) { Get-Process Bloodmilk -ErrorAction Ignore | Where-Obje
 function Wait-For($Test, $Seconds = 15) { for ($try = 0; $try -lt $Seconds * 5; $try++) { if (& $Test) { return $true }; Start-Sleep -Milliseconds 200 }; $false }
 Remove-Item $t -Recurse -Force -ErrorAction Ignore
 New-Item -ItemType Directory -Force "$t\new" | Out-Null
-tar.exe -xf $zip -C $t; tar.exe -xf $zip -C "$t\new"
+& "$env:SystemRoot\System32\tar.exe" -xf $zip -C $t; & "$env:SystemRoot\System32\tar.exe" -xf $zip -C "$t\new"
 $p = "$t\Bloodmilk"; New-Item -ItemType Directory -Force "$p\data\scenes" | Out-Null
 '{"updates":{"check":false},"audio":{"main":{"on":false}}}' | Set-Content "$p\data\settings.json"
 'mine' | Set-Content "$p\data\scenes\keep.txt"

@@ -28,6 +28,7 @@ layout(location = 0) out vec4 o_color;
 #define BEAT u_beat.x
 #define BEATS u_beat.y
 #define SEED u_seed.x
+#define STEP (DT * 60.0)                               // 1.0 at 60 frames a second
 const float PI = 3.14159265, TAU = 6.2831853;
 
 float param(int i) { return u_param[i / 4][i % 4]; }
@@ -40,6 +41,7 @@ vec3 pal(float t) {                                     // cycles every 1.0
     int i = int(t);
     return mix(u_pal[i].rgb, u_pal[(i + 1) % 5].rgb, smoothstep(0.0, 1.0, fract(t)));
 }
+float keep(float k) { return pow(k, STEP); }            // k = share left after 1/60 s
 vec2 centre(vec2 uv) { return (uv - 0.5) * vec2(2.0 * ASPECT, -2.0); } // y up, -1..1
 vec2 uncentre(vec2 p) { return p / vec2(2.0 * ASPECT, -2.0) + 0.5; }
 mat2 rot(float a) { float c = cos(a), s = sin(a); return mat2(c, s, -s, c); }

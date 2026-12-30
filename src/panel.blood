@@ -26,6 +26,12 @@ pub struct Full {
     pub adapters: Vec<str>
     pub reflex: bool
     pub monitors: i32
+    /// Hz of the display the picture is on.
+    pub refresh: i32
+    /// Frame limit in the NVIDIA driver, 0 = none.
+    pub driver_limit: i32
+    pub actions: Vec<bloodmilk.keys.Action>
+    pub home: str
     pub settings: bloodmilk.config.Settings
     pub scenes: Vec<SceneInfo>
     pub devices: Vec<Device>

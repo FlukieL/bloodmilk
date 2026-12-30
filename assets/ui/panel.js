@@ -61,29 +61,118 @@ function listTools(list, i) {
   return el('div', { className: 'row' }, button('Duplicate', () => { list.splice(i + 1, 0, structuredClone(list[i])); again(); }), button('Remove', () => { list.splice(i, 1); again(); }, { className: 'quiet' }));
 }
 
+// ---- Scene list and playlist builder ----
+let filter = '', list = null, draft = null, drag = null;
+const sceneName = id => (full.scenes.find(s => s.id === id) || { name: id }).name;
+function thumb(s) {
+  const box = el('span', { className: 'thumb' });
+  if (s && !s.user) box.append(el('img', { src: `thumbs/${s.id}.jpg`, alt: '', draggable: false, loading: 'lazy', onerror: e => e.target.remove() }));
+  return box;
+}
+function rows() {
+  const want = filter.trim().toLowerCase();
+  const found = ofKind('scene').filter(s => (s.name + ' ' + s.author).toLowerCase().includes(want));
+  return found.length ? found.map(s => el('div', { className: 'item', draggable: true, ondragstart: e => { drag = { id: s.id }; e.dataTransfer.effectAllowed = 'copy'; e.dataTransfer.setData('text/plain', s.id); }, ondragend: () => { drag = null; } },
+    el('button', { type: 'button', 'data-scene': s.id, title: 'Play', className: 'play ' + (s.error ? 'bad ' : '') + (s.id === live.scene ? 'on' : ''), onclick: () => send('play', { id: s.id }) }, thumb(s), el('span', {}, s.name, el('small', {}, s.user ? 'Yours' : s.author))),
+    button('+', () => { place(s.id, Infinity); }, { title: 'Add to the playlist', className: 'quiet', 'aria-label': `Add ${s.name} to the playlist` }))) : [el('p', {}, 'No scene has that name.')];
+}
+function newDraft(p) { draft = { name: p.scenes.length ? p.name : '', scenes: [...p.scenes], dirty: false }; }
+// Puts a scene at a position. One already in the list moves there.
+function place(id, at) {
+  const was = draft.scenes.indexOf(id);
+  if (was >= 0) { draft.scenes.splice(was, 1); if (was < at) at--; }
+  draft.scenes.splice(Math.min(at, draft.scenes.length), 0, id);
+  draft.dirty = true; redraft();
+}
+function redraft() { if ($('builder')) $('builder').replaceChildren(...builder()); }
+function saveDraft() {
+  let name = draft.name.trim(), n = 1;
+  if (!name) do name = 'Playlist ' + ++n; while (S.playlists.some(p => p.name === name));
+  const old = S.playlists.find(p => p.name === name), now = S.playlists.find(p => p.name === S.playlist) || S.playlists[0];
+  if (old) old.scenes = [...draft.scenes]; else S.playlists.push({ ...structuredClone(now), name, scenes: [...draft.scenes] });
+  S.playlist = name; draft = null; again(); toast(`Saved and playing "${name}".`);
+}
+function builder() {
+  const p = S.playlists.find(x => x.name === S.playlist) || S.playlists[0];
+  if (!draft) newDraft(p);
+  const zone = el('div', { className: 'zone', id: 'zone' });
+  const at = e => { const i = [...zone.querySelectorAll('.item')].findIndex(n => { const r = n.getBoundingClientRect(); return e.clientY < r.top + r.height / 2; }); return i < 0 ? draft.scenes.length : i; };
+  const mark = i => [...zone.querySelectorAll('.item')].forEach((n, k, all) => { n.classList.toggle('before', k === i); n.classList.toggle('after', i === all.length && k === i - 1); });
+  zone.ondragover = e => { if (!drag) return; e.preventDefault(); e.dataTransfer.dropEffect = drag.from ? 'move' : 'copy'; zone.classList.add('over'); mark(at(e)); };
+  zone.ondragleave = e => { if (!zone.contains(e.relatedTarget)) { zone.classList.remove('over'); mark(-1); } };
+  zone.ondrop = e => { if (!drag) return; e.preventDefault(); const id = drag.id; drag = null; place(id, at(e)); };
+  zone.append(...(draft.scenes.length ? draft.scenes.map((id, i) => el('div', { className: 'item', draggable: true, 'data-pick': id, ondragstart: e => { drag = { id, from: true }; e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', id); }, ondragend: () => { drag = null; } },
+    el('span', { className: 'num' }, i + 1), thumb(full.scenes.find(s => s.id === id)), el('span', { className: 'grow' }, sceneName(id)),
+    button('↑', () => place(id, i - 1), { disabled: !i, className: 'quiet', 'aria-label': 'Move up' }), button('↓', () => place(id, i + 2), { disabled: i === draft.scenes.length - 1, className: 'quiet', 'aria-label': 'Move down' }),
+    button('×', () => { draft.scenes.splice(i, 1); draft.dirty = true; redraft(); }, { className: 'quiet', 'aria-label': 'Remove ' + sceneName(id) }))) : [el('p', {}, 'Drag scenes here from the list, or press + beside one.')]));
+  return [el('h2', {}, 'Playlist'),
+    field('Playing', el('select', { onchange: e => { S.playlist = S.playlists[e.target.selectedIndex].name; draft = null; again(); } }, S.playlists.map(x => el('option', { selected: x === p }, x.name)))),
+    zone, el('div', { className: 'row save' }, el('input', { type: 'text', id: 'draft-name', placeholder: 'Playlist name', 'aria-label': 'Playlist name', value: draft.name, oninput: e => { draft.name = e.target.value; draft.dirty = true; $('draft-save').disabled = !draft.scenes.length; } }),
+      button('Save playlist', saveDraft, { id: 'draft-save', className: 'main', disabled: !draft.dirty || !draft.scenes.length }), draft.dirty && button('Undo changes', () => { draft = null; redraft(); }, { className: 'quiet' }))];
+}
+
+// ---- Hotkeys. Names match key_name in native/src/host_win32.cpp ----
+let capture = '';
+const keyFor = a => { const b = S.keys.find(x => x.action === a.id); return b ? b.key : a.key; };
+const shown = k => k.replace('Up', '↑').replace('Page↑', 'Page Up').replace('PageDown', 'Page Down').replace(/(^|\+)Down$/, '$1↓').replace('Left', '←').replace('Right', '→').replaceAll('+', ' + ');
+function keyName(e) {
+  const c = e.keyCode, named = { 8: 'Backspace', 9: 'Tab', 13: 'Enter', 19: 'Pause', 32: 'Space', 33: 'PageUp', 34: 'PageDown', 35: 'End', 36: 'Home', 37: 'Left', 38: 'Up', 39: 'Right', 40: 'Down', 45: 'Insert', 46: 'Delete' };
+  let k = named[c] || (c >= 112 && c <= 135 ? 'F' + (c - 111) : c >= 96 && c <= 105 ? 'Num' + (c - 96) : (c >= 48 && c <= 57) || (c >= 65 && c <= 90) ? String.fromCharCode(c) : '');
+  if (!k && c >= 186 && c <= 226) k = plain[e.code] || (e.shiftKey ? '' : e.key);
+  return k && (e.ctrlKey ? 'Ctrl+' : '') + (e.shiftKey ? 'Shift+' : '') + (e.altKey ? 'Alt+' : '') + k;
+}
+const plain = {}; // each symbol key without Shift, filled in when the browser allows it
+if (navigator.keyboard && navigator.keyboard.getLayoutMap) navigator.keyboard.getLayoutMap().then(m => m.forEach((v, k) => { plain[k] = v.toUpperCase(); })).catch(() => {});
+function bind(action, key) {
+  const set = (id, k) => { S.keys = S.keys.filter(b => b.action !== id); if (k !== full.actions.find(a => a.id === id).key) S.keys.push({ action: id, key: k }); };
+  const other = key && full.actions.find(a => a.id !== action && keyFor(a) === key);
+  if (other) { set(other.id, ''); toast(`${shown(key)} was "${other.name}", which now has no key.`); }
+  set(action, key);
+}
+window.addEventListener('keydown', e => {
+  if (capture) {
+    e.preventDefault(); e.stopPropagation();
+    if (e.key === 'Escape') { capture = ''; draw(); return; }
+    const k = keyName(e);
+    if (!k) return;
+    if (k === 'Tab' || k === 'Alt+Enter' || k === 'Alt+F4') { toast(`${shown(k)} is always used for something else.`); return; }
+    const a = capture; capture = ''; bind(a, k); again();
+  } else if (/^F\d+$/.test(e.key) && !e.repeat) { e.preventDefault(); send('key', { id: keyName(e) }); } // F-keys work from here too
+}, true);
+
 const pages = {
   Scenes() {
     const scenes = ofKind('scene');
-    return [el('h2', {}, 'Scenes'),
-      el('div', { className: 'scenes' }, scenes.map(s => el('button', { type: 'button', 'data-scene': s.id, className: (s.error ? 'bad ' : '') + (s.id === live.scene ? 'on' : ''), onclick: () => send('play', { id: s.id }) }, s.name, el('small', {}, s.user ? 'Yours' : s.author)))),
-      broken(scenes),
-      el('h2', {}, 'Sliders for ' + (scenes.find(s => s.id === live.scene) || { name: 'this scene' }).name), sceneParams(live.scene),
-      el('h2', {}, 'Add more'), el('p', {}, 'Drop a .glsl scene or transition file onto the picture window, or put it in one of these folders. Edits show up as soon as you save.'),
-      el('div', { className: 'row' }, button('Open scenes folder', () => send('folder', { id: 'scenes' })), button('Open transitions folder', () => send('folder', { id: 'transitions' })), button('Take screenshot', () => send('screenshot')), button('Open screenshots', () => send('folder', { id: 'screenshots' })))];
+    return [el('div', { className: 'split' },
+      el('section', { className: 'library' }, el('h2', {}, `Scenes (${scenes.length})`),
+        el('input', { type: 'text', id: 'find', placeholder: 'Find a scene', value: filter, spellcheck: false, 'aria-label': 'Find a scene', oninput: e => { filter = e.target.value; list.replaceChildren(...rows()); } }),
+        list = el('div', { className: 'list', id: 'library' }, rows()), broken(scenes)),
+      el('section', {}, el('h2', {}, 'Sliders for ' + (scenes.find(s => s.id === live.scene) || { name: 'this scene' }).name), sceneParams(live.scene), el('div', { id: 'builder' }, builder()),
+        el('h2', {}, 'Add more'), el('p', {}, 'Drop a .glsl scene or transition file onto the picture window, or put it in one of these folders. Edits show up as soon as you save.'),
+        el('div', { className: 'row' }, button('Scenes folder', () => send('folder', { id: 'scenes' })), button('Transitions folder', () => send('folder', { id: 'transitions' })), button('Take screenshot', () => send('screenshot')), button('Screenshots', () => send('folder', { id: 'screenshots' })))))];
   },
   Playlists() {
     const p = S.playlists.find(x => x.name === S.playlist) || S.playlists[0];
-    const uses = id => !p.scenes.length || p.scenes.includes(id);
     return [el('h2', {}, 'Playlist'),
-      field('Playing', el('select', { onchange: e => { S.playlist = S.playlists[e.target.selectedIndex].name; again(); } }, S.playlists.map(x => el('option', { selected: x === p }, x.name)))),
-      el('div', { className: 'row' }, button('New playlist', () => { let n = 1, name; do name = 'Playlist ' + ++n; while (S.playlists.some(x => x.name === name)); S.playlists.push({ ...structuredClone(p), name }); S.playlist = name; again(); }), button('Delete', () => { S.playlists = S.playlists.filter(x => x !== p); S.playlist = S.playlists[0].name; again(); }, { disabled: S.playlists.length < 2, className: 'quiet' })),
-      field('Name', el('input', { type: 'text', value: p.name, onchange: e => { const v = e.target.value.trim(); if (v && !S.playlists.some(x => x !== p && x.name === v)) { p.name = v; S.playlist = v; } again(); } })),
-      range('Time per scene', p, 'seconds', 5, 300, 1, null, v => v + ' s'), check('Shuffle', p, 'shuffle'), check('Change on the beat', p, 'on_beat', 'Waits up to four seconds for a beat.'),
-      el('div', { className: 'checks' }, ofKind('scene').map(s => el('label', {}, el('input', { type: 'checkbox', checked: uses(s.id), onchange: e => { let l = ofKind('scene').map(x => x.id).filter(uses); l = e.target.checked ? [...l, s.id] : l.filter(x => x !== s.id); if (!l.length) { toast('A playlist needs at least one scene.'); e.target.checked = true; return; } p.scenes = l.length === ofKind('scene').length ? [] : l; changed(); } }), s.name))),
+      field('Playing', el('select', { id: 'playing', onchange: e => { S.playlist = S.playlists[e.target.selectedIndex].name; draft = null; again(); } }, S.playlists.map(x => el('option', { selected: x === p }, x.name)))),
+      el('p', {}, p.scenes.length ? `${p.scenes.length} scenes: ${p.scenes.map(sceneName).join(', ')}.` : 'Plays every scene, new ones included.'),
+      el('div', { className: 'row' }, button(p.scenes.length ? 'Edit its scenes' : 'Build a playlist', () => { draft = null; tab = 'Scenes'; draw(); }), button('Delete', () => { S.playlists = S.playlists.filter(x => x !== p); S.playlist = S.playlists[0].name; draft = null; again(); }, { disabled: S.playlists.length < 2, className: 'quiet' })),
+      range('Time per scene', p, 'seconds', 5, 300, 1, null, v => v + ' s'), check('Shuffle', p, 'shuffle', 'Off plays the scenes in the order of the list.'), check('Change on the beat', p, 'on_beat', 'Waits up to four seconds for a beat.'),
       el('h2', {}, 'Transitions'), range('Length', S.transition, 'seconds', 0, 15, 0.1, null, v => (+v).toFixed(1) + ' s'),
       el('p', {}, 'Ticked transitions are picked at random. With none ticked, all of them are used.'),
-      el('div', { className: 'checks' }, ofKind('transition').map(t => el('label', {}, el('input', { type: 'checkbox', checked: S.transition.modes.includes(t.id), onchange: e => { S.transition.modes = S.transition.modes.filter(x => x !== t.id); if (e.target.checked) S.transition.modes.push(t.id); changed(); } }), t.name))),
+      el('div', { className: 'checks' }, ofKind('transition').map(t => el('label', {}, el('input', { type: 'checkbox', checked: S.transition.modes.includes(t.id), onchange: e => { S.transition.modes = S.transition.modes.filter(x => x !== t.id); if (e.target.checked) S.transition.modes.push(t.id); changed(); } }), t.name))), el('p'),
       ofKind('transition').filter(t => t.params.length).map(t => card('t' + t.id, t.name, 'sliders', sceneParams(t.id))), broken(ofKind('transition'))];
+  },
+  Keys() {
+    const groups = [...new Set(full.actions.map(a => a.group))];
+    return [el('h2', {}, 'Hotkeys'), el('p', {}, 'They work in the picture window. Press a key button here, then the new key. Hold Ctrl, Shift or Alt to combine. Esc cancels.'),
+      groups.map(g => [el('h2', {}, g), full.actions.filter(a => a.group === g).map(a => {
+        const e = /^event_(\d)$/.exec(a.id), named = e && S.events[e[1] - 1], k = keyFor(a);
+        return el('div', { className: 'field key' }, el('label', { htmlFor: 'k-' + a.id }, named ? 'Start ' + named.name : a.name),
+          el('div', { className: 'row' }, el('button', { type: 'button', id: 'k-' + a.id, 'data-action': a.id, className: capture === a.id ? 'main' : '', onclick: () => { capture = a.id; draw(); $('k-' + a.id).focus(); } }, capture === a.id ? 'Press a key' : shown(k) || 'None'),
+            k !== a.key && button('Reset', () => { bind(a.id, a.key); again(); }, { className: 'quiet' }), k && button('Clear', () => { bind(a.id, ''); again(); }, { className: 'quiet' })));
+      })]),
+      el('p'), button('Reset all hotkeys', () => { S.keys = []; again(); }), el('p', {}, 'Right-click and Tab always open these controls, double-click always toggles full screen, and Esc always leaves it.')];
   },
   Colours() {
     const L = S.look, all = [...S.themes, ...full.themes];
@@ -114,7 +203,7 @@ const pages = {
         ['left', 'top', 'right', 'bottom'].map((n, k) => percent('Crop ' + n, b.crop, k, 0, .49)), percent('Blend into scheme', b, 'tint'), percent('Pulse on beats', b, 'pulse'), listTools(S.browsers, i)))];
   },
   Events() {
-    return [el('h2', {}, 'Events'), el('p', {}, 'Start one at any time here or with the number keys 1 to 9 in the picture window. Press 0 to stop.'),
+    return [el('h2', {}, 'Events'), el('p', {}, 'Start one at any time here or with a hotkey: 1 to 9 start the first nine and 0 stops, unless you change them under Keys.'),
       el('div', { className: 'row' }, S.events.map((e, i) => button(e.name, () => send('event', { index: i }))), button('Stop', () => send('stop_event'), { className: 'quiet' })), el('p'),
       S.events.map((e, i) => card('e' + i, e.name, e.repeat === 'manual' ? 'starts by hand' : !e.on ? 'timer off' : `${e.repeat} ${e.repeat === 'daily' ? '' : e.date} ${e.time}`, text('Name', e, 'name', null, { then: draw }), pick('Effect', e, 'scene', names('event')),
         pick('When', e, 'repeat', [['manual', 'Only when I start it'], ['daily', 'Every day'], ['yearly', 'Every year'], ['once', 'Once']], null, draw),
@@ -131,9 +220,9 @@ const pages = {
   },
   Performance() {
     const P = S.perf, O = S.output;
-    return [el('h2', {}, 'Speed'), pick('Frame rate', P, 'fps', [[24, '24'], [30, '30'], [60, '60'], [75, '75'], [90, '90'], [120, '120'], [144, '144'], [165, '165'], [240, '240'], [0, 'No limit']]), check('Match the display (VSync)', P, 'vsync', 'Prevents tearing. Also caps the frame rate at the display refresh rate.'),
+    return [el('h2', {}, 'Speed'), full.driver_limit > 0 && el('p', { className: 'warn', id: 'driver-limit' }, `NVIDIA's driver is set to hold Bloodmilk at ${full.driver_limit} fps, whatever you choose here. To change that, open NVIDIA Control Panel, then Manage 3D settings, and turn off Max Frame Rate.`), pick('Frame rate', P, 'fps', [[-1, `Match the display (${full.refresh} Hz)`], [24, '24'], [30, '30'], [60, '60'], [75, '75'], [90, '90'], [120, '120'], [144, '144'], [165, '165'], [240, '240'], [0, 'No limit']]), check('Match the display (VSync)', P, 'vsync', `Prevents tearing. The frame rate cannot go above the display's ${full.refresh} Hz.`),
       percent('Render size', P, 'scale', 0.25, 2, 'Lower is faster. Above 100% is smoother and slower.'), percent('Trail detail', P, 'trail_scale', 0.25, 1), check('Lower the size when needed', P, 'adaptive', 'Drops the render size when the graphics card cannot keep up, then raises it again.'), percent('Sharpen', P, 'sharpen'), check('Glow pass', P, 'bloom'),
-      check('NVIDIA Reflex', P, 'nvidia', full.reflex ? 'Active. Keeps the picture closer to the sound.' : 'Needs a recent NVIDIA card. Turning it on may need a restart.'),
+      check('NVIDIA Reflex', P, 'nvidia', full.reflex ? 'Active. Keeps the picture closer to the sound. With VSync on, it holds the rate a few frames below the display.' : 'Needs a recent NVIDIA card. Turning it on may need a restart.'),
       el('h2', {}, 'Window'), check('Full screen', O, 'fullscreen'), pick('Display', O, 'monitor', [[-1, 'The one the window is on'], ...Array.from({ length: full.monitors }, (_, i) => [i, 'Display ' + (i + 1)])]), check('Stay on top', O, 'topmost'),
       number('Start width', O, 'width', 160, 8192), number('Start height', O, 'height', 90, 8192, 'Window size used the next time Bloodmilk starts.'), pick('Graphics card', O, 'adapter', [['', 'Automatic'], ...full.adapters.map(a => [a, a])], 'Changes after a restart.')];
   },
@@ -141,19 +230,21 @@ const pages = {
     const o = update.offer, m = { '': '', none: 'You have the latest version.', offline: 'GitHub could not be reached.', available: o && `Version ${o.version} is ready to install.`, downloading: 'Downloading. Bloodmilk restarts when it is done.', failed: 'The update did not install. Nothing was changed.' }[update.state];
     return [el('h2', {}, 'Bloodmilk ' + full.version), el('p', {}, `${full.portable ? 'Portable version' : 'Installed version'}, drawing on ${full.gpu}.`),
       el('h2', {}, 'Updates'), check('Check when Bloodmilk starts', S.updates, 'check'), el('div', { className: 'row' }, button('Check now', () => { update = { state: '' }; send('check_update'); }), o && update.state !== 'downloading' && button('Install and restart', () => send('install_update'), { className: 'main' })), el('p', {}, m || ''), o && o.notes && el('pre', {}, o.notes),
-      el('h2', {}, 'Keys in the picture window'), el('p', {}, 'F1 controls. F11 full screen. Space next. Left back. L automatic changes. T text. B overlays. 1 to 9 start events. 0 stops. F12 screenshot.'),
+      el('h2', {}, 'GitHub'), el('p', {}, 'Source code, new versions, and the place to report a problem or share a scene.'), button(full.home.replace('https://', ''), () => send('website'), { id: 'website' }),
+      el('h2', {}, 'Hotkeys'), el('p', {}, 'F1 in the picture window shows them. Change them under Keys.'),
       el('h2', {}, 'Start again'), el('p', {}, 'Puts every setting back, including text, overlays, events and playlists. Your scene files stay.'), button('Reset all settings', e => { if (e.target.dataset.sure) send('reset'); else { e.target.dataset.sure = 1; e.target.textContent = 'Press again to reset everything'; } })];
   },
 };
 
 function draw() {
   if (!full) return;
-  const page = $('page'), at = page.scrollTop, id = document.activeElement && document.activeElement.id;
+  const page = $('page'), at = page.scrollTop, libraryAt = $('library') ? $('library').scrollTop : 0, id = document.activeElement && document.activeElement.id;
   serial = 0;
   page.replaceChildren(...pages[tab]().flat(9).filter(Boolean));
   page.scrollTop = at;
+  if ($('library')) $('library').scrollTop = libraryAt;
   if (id && $(id)) $(id).focus();
-  $('tabs').replaceChildren(...Object.keys(pages).map(t => el('button', { type: 'button', role: 'tab', 'aria-selected': t === tab, onclick: () => { tab = t; draw(); page.scrollTop = 0; } }, t === 'About' && update.state === 'available' ? 'About (update)' : t)));
+  $('tabs').replaceChildren(...Object.keys(pages).map(t => el('button', { type: 'button', role: 'tab', 'aria-selected': t === tab, onclick: () => { tab = t; capture = ''; draw(); page.scrollTop = 0; } }, t === 'About' && update.state === 'available' ? 'About (update)' : t)));
   $('auto').setAttribute('aria-pressed', S.auto);
 }
 let toastTimer;
@@ -161,7 +252,7 @@ function toast(t) { $('toast').textContent = t; $('toast').classList.add('show')
 const span = s => s >= 86400 ? (s < 172800 ? '1 day' : Math.floor(s / 86400) + ' days') : s >= 3600 ? Math.floor(s / 3600) + ' h ' + Math.floor(s % 3600 / 60) + ' min' : s >= 60 ? Math.floor(s / 60) + ' min' : s + ' s';
 
 function receive(m) {
-  if (m.t === 'full') { full = m; S = m.settings; $('version').textContent = m.version; draw(); }
+  if (m.t === 'full') { full = m; S = m.settings; if (draft && !draft.dirty) draft = null; $('version').textContent = m.version; draw(); }
   if (m.t === 'note') toast(m.text);
   if (m.t === 'update') { update = m; draw(); }
   if (m.t === 'live' && full) {
@@ -173,7 +264,7 @@ function receive(m) {
     $('stats').textContent = `${Math.round(m.fps)} fps   GPU ${m.gpu_ms.toFixed(1)} ms   ${m.width} x ${m.height}` + (m.bpm ? `   ${Math.round(m.bpm)} bpm` : '') + (m.main_state === 3 ? '   Waiting for the audio device' : '');
     $('event').textContent = m.event ? `Now: ${m.event}` : m.upcoming ? `${m.upcoming} in ${span(m.upcoming_in)}` : '';
     for (const p of document.querySelectorAll('[data-meter]')) p.value = (p.dataset.meter[0] === 'm' ? m.main : m.layer)[+p.dataset.meter[1]];
-    if (moved && tab === 'Scenes') draw();
+    if (moved && tab === 'Scenes' && !drag && document.activeElement.id !== 'draft-name') draw();
   }
 }
 for (const b of document.querySelectorAll('[data-cmd]')) b.onclick = () => send(b.dataset.cmd);

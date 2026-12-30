@@ -21,6 +21,7 @@ settings.json <-> config.blood <-> app.blood -> gfx.blood -> gpu_vulkan.cpp -> w
 | `src/analysis.blood` | FFT, levels, beats and tempo. Also the `--demo` track. |
 | `src/scenes.blood` | Finds, reads and compiles `.glsl` files, and reloads changed ones. |
 | `src/gfx.blood` | Render passes and the uniform block. |
+| `src/keys.blood` | Every hotkey action, its first key, and the F1 list. `App.perform` does the work. |
 | `src/show.blood` | Which scene and transition come next. |
 | `src/schedule.blood` | When a dated or daily event is due. |
 | `src/theme.blood` | Built-in colour schemes. |

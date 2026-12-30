@@ -7,7 +7,7 @@
 // param: Darken 0.6
 vec4 warp(vec2 uv) {
     vec2 p = centre(uv);
-    vec3 c = max(prev(uv + vec2(0.0, -0.0006)).rgb * 0.90 - 0.003, 0.0);
+    vec3 old = max(prev(uv + vec2(0.0, -0.0006 * STEP)).rgb * keep(0.90) - 0.003 * STEP, 0.0), c = vec3(0.0);
     int n = 3 + int(param(0) * 6.0);
     for (int i = 0; i < n; i++) {
         float f = float(i), len = 2.2 + hash(f + 1.0) * 1.2, t = AGE / len + hash(f + 5.0), id = floor(t) * 31.7 + f * 7.3 + SEED * 50.0;
@@ -35,7 +35,7 @@ vec4 warp(vec2 uv) {
             c += mix(col, pal(hash(id + 3.0) + 0.25), step(23.0, g)) * tw * exp(-dot(d, d) * 14000.0) * pow(max(1.0 - b / life, 0.0), 1.4) * 1.6;
         }
     }
-    return vec4(min(c, 4.0), 1.0);
+    return vec4(min(old + c * STEP, 4.0), 1.0);
 }
 vec4 comp(vec2 uv) {
     float fade = smoothstep(0.0, 0.04, PROGRESS) * smoothstep(1.0, 0.92, PROGRESS);

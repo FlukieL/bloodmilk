@@ -119,6 +119,12 @@ int32_t bm_open_folder(const uint8_t *path, size_t len) {
     ShellExecuteW(nullptr, L"explore", p.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
     return 0;
 }
+int32_t bm_open_web(const uint8_t *url, size_t len) {
+    const std::wstring u = bm::wide(bm::str(url, len));
+    if (u.rfind(L"https://", 0)) return bm::fail("not a web address");
+    ShellExecuteW(nullptr, L"open", u.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+    return 0;
+}
 int32_t bm_fetch(int32_t id, const uint8_t *url, size_t un, const uint8_t *path, size_t pn) {
     std::wstring u = bm::wide(bm::str(url, un)), p = bm::wide(bm::str(path, pn));
     std::thread([id, u, p] {

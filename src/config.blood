@@ -9,8 +9,8 @@ pub struct Output { pub width: i32 = 1280, pub height: i32 = 720, pub fullscreen
 
 @derive(std.Json)
 pub struct Perf {
-    /// 0 = no limit
-    pub fps: i32 = 60
+    /// -1 = the display's own rate, 0 = no limit
+    pub fps: i32 = -1
     pub vsync: bool = true
     /// Render size as a share of the output, 0.25 to 2.
     pub scale: f32 = 1.0
@@ -159,6 +159,8 @@ pub struct Settings {
     pub browsers: Vec<Browser> = []
     pub events: Vec<Event> = starter_events()
     pub updates: Updates = Updates {}
+    /// Only keys the user changed. src/keys.blood has the rest.
+    pub keys: Vec<bloodmilk.keys.Bind> = []
 }
 
 pub fn starter_events() -> Vec<Event> {
@@ -180,7 +182,7 @@ fn fix(x: f32, lo: f32, hi: f32) -> f32 {
 pub fn Settings.tidy(mut s: Settings) {
     s.output.width = clamp_i(s.output.width, 160, 8192)
     s.output.height = clamp_i(s.output.height, 90, 8192)
-    if s.perf.fps != 0 { s.perf.fps = clamp_i(s.perf.fps, 10, 500) }
+    if s.perf.fps < 0 { s.perf.fps = -1 } else if s.perf.fps > 0 { s.perf.fps = clamp_i(s.perf.fps, 10, 500) }
     s.perf.scale = fix(s.perf.scale, 0.25, 2.0)
     s.perf.trail_scale = fix(s.perf.trail_scale, 0.25, 1.0)
     s.perf.sharpen = fix(s.perf.sharpen, 0.0, 1.0)
@@ -229,7 +231,7 @@ test "settings survive a round trip and old files" {
 }
 
 test "tidy repairs bad values" {
-    let s = std.json.decode<Settings>("{\"perf\":{\"fps\":-5,\"scale\":99},\"playlists\":[],\"browsers\":[{\"crop\":[2]}]}")?
+    let s = std.json.decode<Settings>("{\"perf\":{\"fps\":5,\"scale\":99},\"playlists\":[],\"browsers\":[{\"crop\":[2]}]}")?
     s.tidy()
     assert s.perf.fps == 10 && s.perf.scale == 2.0 && s.playlists.len() == 1
     assert s.browsers[0].crop.len() == 4 && s.browsers[0].crop[0] < 0.5

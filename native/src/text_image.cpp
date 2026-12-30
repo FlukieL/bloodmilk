@@ -4,6 +4,7 @@
 #include <dwrite.h>
 #include <wincodec.h>
 #include <wrl/client.h>
+#include <algorithm>
 #include <cmath>
 #include <vector>
 
@@ -69,6 +70,74 @@ int32_t bm_text_texture(const uint8_t *text, size_t len, const uint8_t *font, si
     rt->Clear(D2D1::ColorF(0, 0, 0, 0));
     rt->DrawTextLayout({pad, pad}, lay.Get(), white.Get(), D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT);
     if (FAILED(rt->EndDraw())) return bm::fail("could not draw the text");
+    *w = (int32_t)tw; *h = (int32_t)th;
+    return upload(bmp.Get(), tw, th);
+}
+
+int32_t bm_card_texture(const uint8_t *text, size_t len, float px, int32_t *w, int32_t *h) {
+    if (!wic()) return bm::fail("Windows Imaging is not available");
+    if (!g_d2d) D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, g_d2d.GetAddressOf());
+    if (!g_dw) DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED, __uuidof(IDWriteFactory), (IUnknown **)g_dw.GetAddressOf());
+    if (!g_d2d || !g_dw) return bm::fail("DirectWrite is not available");
+    px = std::fmin(std::fmax(px, 8.f), 100.f);
+    ComPtr<IDWriteTextFormat> plain, bold;
+    g_dw->CreateTextFormat(L"Segoe UI", nullptr, DWRITE_FONT_WEIGHT_NORMAL, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, px, L"", &plain);
+    g_dw->CreateTextFormat(L"Segoe UI", nullptr, DWRITE_FONT_WEIGHT_BOLD, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, px, L"", &bold);
+    if (!plain || !bold) return bm::fail("could not lay out the card");
+    struct Cell { ComPtr<IDWriteTextLayout> key, label; bool head = false; };
+    struct Column { std::vector<Cell> rows; float key = 0, label = 0; };
+    auto lay = [&](const std::wstring &t, IDWriteTextFormat *f, float &widest) {
+        ComPtr<IDWriteTextLayout> l;
+        g_dw->CreateTextLayout(t.c_str(), (UINT32)t.size(), f, 4000, 200, &l);
+        DWRITE_TEXT_METRICS m{};
+        if (l) { l->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP); l->GetMetrics(&m); }
+        widest = std::fmax(widest, m.widthIncludingTrailingWhitespace);
+        return l;
+    };
+    std::vector<Column> cols(1);
+    const std::wstring all = bm::wide(bm::str(text, len));
+    for (size_t at = 0; at <= all.size();) {
+        const size_t end = std::min(all.find(L'\n', at), all.size());
+        const std::wstring line = all.substr(at, end - at);
+        at = end + 1;
+        if (line == L"---") { cols.emplace_back(); continue; }
+        Column &c = cols.back();
+        Cell cell;
+        const size_t tab = line.find(L'\t');
+        float wide = 0;
+        if (line.rfind(L"# ", 0) == 0) { cell.head = true; cell.key = lay(line.substr(2), bold.Get(), wide); }
+        else if (tab != std::wstring::npos) { cell.key = lay(line.substr(0, tab), bold.Get(), c.key); cell.label = lay(line.substr(tab + 1), plain.Get(), c.label); }
+        else cell.key = lay(line, plain.Get(), wide);
+        c.label = std::fmax(c.label, wide - c.key - px * 0.8f);
+        c.rows.push_back(cell);
+    }
+    const float step = std::ceil(px * 1.55f), pad = std::ceil(px * 1.2f), gap = px * 0.8f, between = px * 2.2f;
+    size_t rows = 0;
+    float total = pad * 2 - between;
+    for (auto &c : cols) { rows = std::max(rows, c.rows.size()); total += c.key + gap + c.label + between; }
+    const UINT tw = (UINT)std::clamp(std::ceil(total), 16.f, 8192.f), th = (UINT)std::clamp(rows * step + pad * 2, 16.f, 4096.f);
+    ComPtr<IWICBitmap> bmp; ComPtr<ID2D1RenderTarget> rt; ComPtr<ID2D1SolidColorBrush> brush;
+    if (FAILED(wic()->CreateBitmap(tw, th, GUID_WICPixelFormat32bppPBGRA, WICBitmapCacheOnLoad, &bmp)) ||
+        FAILED(g_d2d->CreateWicBitmapRenderTarget(bmp.Get(), D2D1::RenderTargetProperties(D2D1_RENDER_TARGET_TYPE_DEFAULT, D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED)), &rt)) ||
+        FAILED(rt->CreateSolidColorBrush(D2D1::ColorF(0.07f, 0.035f, 0.05f, 0.9f), &brush))) return bm::fail("could not draw the card");
+    rt->SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
+    rt->BeginDraw();
+    rt->Clear(D2D1::ColorF(0, 0, 0, 0));
+    rt->FillRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(0, 0, (float)tw, (float)th), px * 0.7f, px * 0.7f), brush.Get());
+    float x = pad;
+    for (auto &c : cols) {
+        float y = pad;
+        for (auto &r : c.rows) {
+            const bool pair = r.label != nullptr;
+            brush->SetColor(r.head ? D2D1::ColorF(1.f, 0.42f, 0.4f) : pair ? D2D1::ColorF(1.f, 0.86f, 0.78f) : D2D1::ColorF(0.93f, 0.88f, 0.88f));
+            if (r.key) rt->DrawTextLayout({x, y}, r.key.Get(), brush.Get());
+            brush->SetColor(D2D1::ColorF(0.93f, 0.88f, 0.88f));
+            if (pair) rt->DrawTextLayout({x + c.key + gap, y}, r.label.Get(), brush.Get());
+            y += step;
+        }
+        x += c.key + gap + c.label + between;
+    }
+    if (FAILED(rt->EndDraw())) return bm::fail("could not draw the card");
     *w = (int32_t)tw; *h = (int32_t)th;
     return upload(bmp.Get(), tw, th);
 }

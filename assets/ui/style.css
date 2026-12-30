@@ -23,13 +23,23 @@ input[type=color] { padding: 2px; width: 42px; height: 30px; } input[type=text],
 .field output { color: var(--soft); font-variant-numeric: tabular-nums; } .field small { grid-column: 2 / 4; color: var(--soft); margin-top: -6px; }
 .card { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; margin: 0 0 12px; }
 .card > summary { padding: 11px 14px; cursor: pointer; font-weight: 600; } .card > div { padding: 2px 14px 14px; } .card summary small { font-weight: 400; color: var(--soft); margin-left: 8px; }
-.scenes { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 8px; }
-.scenes button { text-align: left; padding: 10px 12px; } .scenes button small { display: block; color: var(--soft); font-weight: 400; } .scenes button.on { border-color: var(--hot); background: #48202c; } .scenes button.bad { border-style: dashed; }
+.split { display: grid; grid-template-columns: minmax(230px, 300px) 1fr; gap: 26px; align-items: start; } .split .field { grid-template-columns: 110px minmax(90px, 1fr) 46px; }
+.library { position: sticky; top: 0; } .library input { margin-bottom: 8px; }
+.list { height: calc(100vh - 220px); min-height: 200px; overflow-y: auto; padding-right: 4px; }
+.item { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; border-radius: 7px; cursor: grab; } .item:active { cursor: grabbing; }
+.play { flex: 1; min-width: 0; display: flex; gap: 10px; align-items: center; text-align: left; padding: 5px; } .play small { display: block; color: var(--soft); font-weight: 400; } .play.on { border-color: var(--hot); background: #48202c; } .play.bad { border-style: dashed; }
+.thumb { flex: none; width: 72px; height: 40px; border-radius: 4px; overflow: hidden; background: linear-gradient(120deg, #4a1525, #1a0c12); } .thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.zone { border: 2px dashed var(--line); border-radius: 10px; padding: 8px; min-height: 110px; max-height: 420px; overflow-y: auto; } .zone.over { border-color: var(--hot); background: #2a1219; } .zone > p { text-align: center; margin: 30px auto; }
+.zone .item { background: var(--panel); border: 1px solid var(--line); padding: 4px 6px; } .zone .before { box-shadow: 0 -3px var(--hot); } .zone .after { box-shadow: 0 3px var(--hot); } .zone button { padding: 3px 8px; } .num { width: 20px; text-align: right; color: var(--soft); } .grow { flex: 1; min-width: 0; }
+.save { margin-top: 10px; } .save input { flex: 1; width: auto; min-width: 140px; }
+.key { grid-template-columns: 260px 1fr; margin: 5px 0; } .key button[data-action] { min-width: 120px; }
+.warn { background: #45290f; color: #ffd9a8; border: 1px solid #8a5a22; padding: 10px 12px; border-radius: 8px; }
 .checks { display: flex; flex-wrap: wrap; gap: 6px 18px; } .checks label { display: flex; gap: 7px; align-items: center; }
 .themes { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 8px; margin-bottom: 14px; } .themes button { padding: 8px; text-align: left; } .themes button[aria-pressed=true] { background: #48202c; border-color: var(--hot); }
 .swatch { display: block; height: 18px; border-radius: 4px; margin-bottom: 5px; width: 100%; }
 .meter { display: grid; grid-template-columns: 60px 1fr; gap: 4px 10px; align-items: center; max-width: 420px; margin: 8px 0 16px; } .meter progress { width: 100%; height: 9px; accent-color: var(--red); }
 pre { white-space: pre-wrap; background: #0d0709; padding: 10px; border-radius: 6px; color: #ffb4a8; font-size: 12px; user-select: text; }
 #toast { position: fixed; bottom: 48px; left: 50%; transform: translateX(-50%); background: var(--text); color: #2a0d14; padding: 9px 16px; border-radius: 8px; opacity: 0; pointer-events: none; transition: opacity .2s; max-width: 80vw; } #toast.show { opacity: 1; }
-@media (max-width: 720px) { .field { grid-template-columns: 1fr 56px; } .field > label { grid-column: 1 / 3; } .field small { grid-column: 1 / 3; } body { grid-template-columns: 116px 1fr; } }
+@media (max-width: 720px) { .split { grid-template-columns: 1fr; } .library { position: static; } .list { height: 240px; } .field { grid-template-columns: 1fr 56px; } .field > label { grid-column: 1 / 3; } .field small { grid-column: 1 / 3; } body { grid-template-columns: 116px 1fr; } }
 @media (prefers-reduced-motion: reduce) { #toast { transition: none; } }
+#builder { margin-top: 26px; }

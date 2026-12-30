@@ -8,14 +8,14 @@ vec4 warp(vec2 uv) {
     vec2 p = centre(uv);
     const vec2 e = vec2(0.02, 0.0);
     vec2 curl = vec2(field(p + e.yx) - field(p - e.yx), field(p - e.xy) - field(p + e.xy)) / 0.04;
-    vec3 c = prev(uncentre(p - curl * 0.012 * (0.4 + param(0) * 2.0) * (0.5 + VOLUME))).rgb * 0.988;
+    vec3 old = prev(uncentre(p - curl * 0.012 * STEP * (0.4 + param(0) * 2.0) * (0.5 + VOLUME))).rgb * keep(0.988), c = vec3(0.0);
     for (int i = 0; i < 5; i++) {
         float f = float(i);
         vec2 o = vec2(sin(TIME * (0.31 + f * 0.06) + f * 1.9) * ASPECT * 0.7, cos(TIME * (0.27 + f * 0.05) + f * 2.7) * 0.7);
         float s = spectrum(0.03 + f * 0.13);
         c += pal(f * 0.2 + TIME * 0.02) * exp(-dot(p - o, p - o) * 90.0 / (0.3 + s * 2.0)) * (0.02 + s) * (0.12 + 0.45 * param(1));
     }
-    return vec4(min(c, 3.0), 1.0);
+    return vec4(min(old + c * STEP, 3.0), 1.0);
 }
 vec4 comp(vec2 uv) {
     vec2 d = 2.0 / u_res.xy;

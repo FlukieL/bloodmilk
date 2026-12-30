@@ -26,6 +26,8 @@ int32_t bm_gpu_adapters(uint8_t *out, size_t cap); // newline separated
 int32_t bm_gpu_set_vsync(int32_t vsync);
 // Returns 1 when Reflex is active, 0 when it is off or unsupported.
 int32_t bm_gpu_set_reflex(int32_t on, uint32_t min_interval_us);
+// The frame limit set in NVIDIA's control panel for this program, 0 = none. Only reads.
+int32_t bm_driver_limit(void);
 float bm_gpu_ms(void); // GPU time of the latest finished frame
 
 int32_t bm_tex_target(int32_t w, int32_t h, int32_t fmt); // render target
@@ -54,12 +56,13 @@ int32_t bm_host_start(const uint8_t *title, size_t title_len, const uint8_t *dat
                       const uint8_t *ui_dir, size_t ui_len, int32_t w, int32_t h);
 void bm_host_stop(void);
 // Copies the next event and returns its length, 0 when there is none. The first
-// byte is the kind: K key, P panel JSON, D dropped path, B browser note,
+// byte is the kind: K key, R key repeat, P panel JSON, D dropped path, B browser note,
 // H network result, Q quit.
 int32_t bm_host_poll(uint8_t *out, size_t cap);
 void bm_host_fullscreen(int32_t on, int32_t monitor); // monitor -1 = current
 void bm_host_topmost(int32_t on);
 int32_t bm_host_monitors(void);
+int32_t bm_host_refresh(void); // Hz of the display the window is on
 void bm_panel_show(int32_t on);
 void bm_panel_send(const uint8_t *json, size_t len);
 
@@ -75,6 +78,9 @@ int32_t bm_browser_texture(int32_t slot);
 // Both return a texture id. Call between begin and end.
 int32_t bm_text_texture(const uint8_t *text, size_t len, const uint8_t *font, size_t font_len,
                         float px, int32_t weight, int32_t italic, int32_t *w, int32_t *h);
+// A dark card with a table on it. Lines are "key\tlabel", "# heading" or plain
+// text, and a line "---" starts the next column.
+int32_t bm_card_texture(const uint8_t *text, size_t len, float px, int32_t *w, int32_t *h);
 int32_t bm_image_texture(const uint8_t *path, size_t len, int32_t *w, int32_t *h);
 
 // ---- System (system_win32.cpp) ---------------------------------------------
@@ -86,6 +92,7 @@ int32_t bm_appdata_dir(uint8_t *out, size_t cap);
 int32_t bm_run(const uint8_t *cmd, size_t len, uint8_t *out, size_t cap, int32_t *out_len);
 int32_t bm_launch(const uint8_t *cmd, size_t len); // does not wait
 int32_t bm_open_folder(const uint8_t *path, size_t len);
+int32_t bm_open_web(const uint8_t *url, size_t len); // https only, in the default browser
 // https only. Empty path returns the body in an H event, otherwise the file is
 // saved. Event text: H<id>\n<status>\n<sha256>\n<body>
 int32_t bm_fetch(int32_t id, const uint8_t *url, size_t url_len, const uint8_t *path, size_t path_len);

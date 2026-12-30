@@ -28,6 +28,7 @@ std::string g_error;
 std::wstring g_data, g_ui, g_title;
 std::thread g_thread;
 std::atomic<bool> g_stop{false};
+std::atomic<int> g_hz{60};
 HWND g_win, g_panel, g_hidden;
 bool g_full, g_top, g_panel_wanted;
 WINDOWPLACEMENT g_place{sizeof(WINDOWPLACEMENT)};
@@ -40,6 +41,15 @@ std::vector<HMONITOR> monitors() {
     std::vector<HMONITOR> m;
     EnumDisplayMonitors(nullptr, nullptr, [](HMONITOR h, HDC, LPRECT, LPARAM p) -> BOOL { ((std::vector<HMONITOR> *)p)->push_back(h); return TRUE; }, (LPARAM)&m);
     return m;
+}
+
+void read_refresh() {
+    MONITORINFOEXW mi{};
+    mi.cbSize = sizeof mi;
+    DEVMODEW dm{};
+    dm.dmSize = sizeof dm;
+    if (GetMonitorInfoW(MonitorFromWindow(g_win, MONITOR_DEFAULTTONEAREST), &mi) && EnumDisplaySettingsW(mi.szDevice, ENUM_CURRENT_SETTINGS, &dm) && dm.dmDisplayFrequency > 1)
+        g_hz = (int)dm.dmDisplayFrequency;
 }
 
 void set_full(bool on, int monitor) {
@@ -64,8 +74,16 @@ const char *key_name(WPARAM vk, char *buf) {
     switch (vk) {
         case VK_ESCAPE: return "Escape"; case VK_SPACE: return "Space"; case VK_LEFT: return "Left"; case VK_RIGHT: return "Right";
         case VK_UP: return "Up"; case VK_DOWN: return "Down"; case VK_TAB: return "Tab"; case VK_RETURN: return "Enter";
+        case VK_BACK: return "Backspace"; case VK_PRIOR: return "PageUp"; case VK_NEXT: return "PageDown"; case VK_HOME: return "Home";
+        case VK_END: return "End"; case VK_INSERT: return "Insert"; case VK_DELETE: return "Delete"; case VK_PAUSE: return "Pause";
     }
-    if (vk >= VK_F1 && vk <= VK_F12) { sprintf_s(buf, 8, "F%d", (int)(vk - VK_F1 + 1)); return buf; }
+    // The control panel names keys the same way (keyName in panel.js).
+    if (vk >= VK_NUMPAD0 && vk <= VK_NUMPAD9) { sprintf_s(buf, 8, "Num%d", (int)(vk - VK_NUMPAD0)); return buf; }
+    if (vk >= VK_OEM_1 && vk <= VK_OEM_102) {
+        const UINT c = MapVirtualKeyW((UINT)vk, MAPVK_VK_TO_CHAR) & 0x7fff;
+        if (c > 32 && c < 127) { buf[0] = (char)c; buf[1] = 0; return buf; }
+    }
+    if (vk >= VK_F1 && vk <= VK_F24) { sprintf_s(buf, 8, "F%d", (int)(vk - VK_F1 + 1)); return buf; }
     if ((vk >= 'A' && vk <= 'Z') || (vk >= '0' && vk <= '9')) { buf[0] = (char)vk; buf[1] = 0; return buf; }
     return nullptr;
 }
@@ -76,15 +94,14 @@ LRESULT CALLBACK main_proc(HWND h, UINT m, WPARAM w, LPARAM l) {
         case WM_ERASEBKGND: return 1;
         case WM_KEYDOWN: case WM_SYSKEYDOWN: {
             if (m == WM_SYSKEYDOWN && w == VK_F4) break;
-            if (l & (1 << 30)) return 0; // auto-repeat
             char b[8];
             const char *k = key_name(w, b);
-            if (k) bm::post_event('K', std::string(GetKeyState(VK_CONTROL) < 0 ? "Ctrl+" : "") + (GetKeyState(VK_SHIFT) < 0 ? "Shift+" : "") + (GetKeyState(VK_MENU) < 0 ? "Alt+" : "") + k);
+            if (k) bm::post_event(l & (1 << 30) ? 'R' : 'K', std::string(GetKeyState(VK_CONTROL) < 0 ? "Ctrl+" : "") + (GetKeyState(VK_SHIFT) < 0 ? "Shift+" : "") + (GetKeyState(VK_MENU) < 0 ? "Alt+" : "") + k);
             return 0;
         }
         case WM_SYSCHAR: return 0;
-        case WM_LBUTTONDBLCLK: bm::post_event('K', "F11"); return 0;
-        case WM_RBUTTONUP: bm::post_event('K', "F1"); return 0;
+        case WM_LBUTTONDBLCLK: bm::post_event('K', "DoubleClick"); return 0;
+        case WM_RBUTTONUP: bm::post_event('K', "RightClick"); return 0;
         case WM_MOUSEMOVE: {
             static LPARAM last;
             if (l != last) { last = l; g_moved = GetTickCount64(); if (g_cursor_hidden) { g_cursor_hidden = false; SetCursor(LoadCursorW(nullptr, IDC_ARROW)); } }
@@ -94,6 +111,7 @@ LRESULT CALLBACK main_proc(HWND h, UINT m, WPARAM w, LPARAM l) {
             if (LOWORD(l) == HTCLIENT) { SetCursor(g_cursor_hidden ? nullptr : LoadCursorW(nullptr, IDC_ARROW)); return TRUE; }
             break;
         case WM_TIMER:
+            read_refresh();
             if (g_full && !g_cursor_hidden && GetTickCount64() - g_moved > 2500 && GetForegroundWindow() == h) { g_cursor_hidden = true; SetCursor(nullptr); }
             return 0;
         case WM_DROPFILES: {
@@ -124,6 +142,8 @@ void open_panel_view() {
             g_web->get_Settings(&s);
             s->put_AreDefaultContextMenusEnabled(FALSE); s->put_IsStatusBarEnabled(FALSE); s->put_AreDevToolsEnabled(FALSE);
             s->put_IsZoomControlEnabled(FALSE);
+            ComPtr<ICoreWebView2Settings3> s3; // F-keys belong to our hotkeys here
+            if (SUCCEEDED(s.As(&s3))) s3->put_AreBrowserAcceleratorKeysEnabled(FALSE);
             ComPtr<ICoreWebView2_3> w3;
             if (SUCCEEDED(g_web.As(&w3))) w3->SetVirtualHostNameToFolderMapping(L"panel.bloodmilk.example", g_ui.c_str(), COREWEBVIEW2_HOST_RESOURCE_ACCESS_KIND_DENY_CORS);
             // The panel can change settings and files, so it may only ever show our own page.
@@ -207,6 +227,7 @@ void host_main(int w, int h, HANDLE ready) {
     DwmSetWindowAttribute(g_panel, 20, &dark, sizeof dark);
     DragAcceptFiles(g_win, TRUE);
     SetTimer(g_win, 1, 500, nullptr);
+    read_refresh();
     ShowWindow(g_win, SW_SHOWNORMAL);
     SetEvent(ready);
     MSG m;
@@ -267,6 +288,7 @@ int32_t bm_host_poll(uint8_t *out, size_t cap) {
 void bm_host_fullscreen(int32_t on, int32_t monitor) { PostMessageW(g_hidden, WM_BM_FULL, on, monitor); }
 void bm_host_topmost(int32_t on) { PostMessageW(g_hidden, WM_BM_TOP, on, 0); }
 int32_t bm_host_monitors(void) { return GetSystemMetrics(SM_CMONITORS); }
+int32_t bm_host_refresh(void) { return g_hz; }
 void bm_panel_show(int32_t on) { PostMessageW(g_hidden, WM_BM_PANEL, on, 0); }
 void bm_panel_send(const uint8_t *json, size_t len) {
     { std::lock_guard<std::mutex> g(g_lock); if (g_sends.size() > 256) g_sends.pop_front(); g_sends.push_back(bm::str(json, len)); }

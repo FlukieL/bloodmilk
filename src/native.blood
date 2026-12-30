@@ -20,6 +20,7 @@ pub extern service Gpu {
     fn adapters(mut out: [u8]) -> i32 = "bm_gpu_adapters"
     fn set_vsync(on: i32) -> i32 = "bm_gpu_set_vsync"
     fn set_reflex(on: i32, min_interval_us: u32) -> i32 = "bm_gpu_set_reflex"
+    fn driver_limit() -> i32 = "bm_driver_limit"
     fn ms() -> f32 = "bm_gpu_ms"
     fn target(w: i32, h: i32, fmt: i32) -> i32 = "bm_tex_target"
     fn data(w: i32, h: i32, fmt: i32) -> i32 = "bm_tex_data"
@@ -33,6 +34,7 @@ pub extern service Gpu {
     fn capture(path: [u8]) -> i32 = "bm_gpu_capture"
     fn browser(slot: i32) -> i32 = "bm_browser_texture"
     fn text(text: [u8], font: [u8], px: f32, weight: i32, italic: i32, mut w: i32, mut h: i32) -> i32 = "bm_text_texture"
+    fn card(text: [u8], px: f32, mut w: i32, mut h: i32) -> i32 = "bm_card_texture"
     fn image(path: [u8], mut w: i32, mut h: i32) -> i32 = "bm_image_texture"
 }
 
@@ -44,6 +46,7 @@ pub extern service Host {
     fn fullscreen(on: i32, monitor: i32) = "bm_host_fullscreen"
     fn topmost(on: i32) = "bm_host_topmost"
     fn monitors() -> i32 = "bm_host_monitors"
+    fn refresh() -> i32 = "bm_host_refresh"
     fn panel(show: i32) = "bm_panel_show"
     fn send(json: [u8]) = "bm_panel_send"
     fn browser_open(slot: i32, url: [u8], w: i32, h: i32, fps: i32, muted: i32) -> i32 = "bm_browser_open"
@@ -54,6 +57,7 @@ pub extern service Host {
     fn run(cmd: [u8], mut out: [u8], mut len: i32) -> i32 = "bm_run"
     fn launch(cmd: [u8]) -> i32 = "bm_launch"
     fn open_folder(path: [u8]) -> i32 = "bm_open_folder"
+    fn open_web(url: [u8]) -> i32 = "bm_open_web"
     fn fetch(id: i32, url: [u8], path: [u8]) -> i32 = "bm_fetch"
     fn swap_files(src: [u8], dst: [u8]) -> i32 = "bm_swap_files"
     fn clean_old(dir: [u8]) = "bm_clean_old"

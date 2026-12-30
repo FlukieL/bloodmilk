@@ -2,7 +2,7 @@
 
 A scene, layer, event effect or transition is one `.glsl` text file. Sharing one means sending that file.
 
-**To add one**, drop it on the picture window, or put it in the folder that **Scenes > Open scenes folder** (or **Open transitions folder**) shows. It appears at once. Saving the file updates it live. If it has a mistake, the last good version keeps playing and the control panel shows the error with its line number.
+**To add one**, drop it on the picture window, or put it in the folder that **Scenes > Scenes folder** (or **Transitions folder**) shows. It appears at once. Saving the file updates it live. If it has a mistake, the last good version keeps playing and the control panel shows the error with its line number.
 
 A file of yours with the same name as a built-in one replaces it. Delete yours and restart to get the built-in one back.
 
@@ -63,10 +63,10 @@ For Milkdrop-style trails, also define `warp`. Its result is kept and handed bac
 
 ```glsl
 vec4 warp(vec2 uv) {
-    vec2 p = rot(0.01) * centre(uv) * 0.99;          // turn and zoom the last frame
-    vec3 c = prev(uncentre(p)).rgb * pow(0.2, DT);  // and fade it
+    vec2 p = rot(0.01 * STEP) * centre(uv) * keep(0.99);  // turn and zoom the last frame
+    vec3 c = prev(uncentre(p)).rgb * keep(0.97);          // and fade it
     float x = centre(uv).x / ASPECT * 0.5 + 0.5;
-    c += pal(x) * line(centre(uv).y - wave(x) * 0.5, 0.004);
+    c += pal(x) * line(centre(uv).y - wave(x) * 0.5, 0.004) * STEP;
     return vec4(c, 1.0);
 }
 vec4 comp(vec2 uv) { return vec4(prev(uv).rgb, 1.0); }
@@ -87,6 +87,8 @@ Layers and events return alpha: 0 shows the scene below, 1 covers it.
 | `spectrum(x)` | Loudness at a pitch, x from 0 (low) to 1 (high). |
 | `wave(x)` | The sound wave, -1 to 1. |
 | `TIME` `DT` | Seconds, and seconds since the last frame. |
+| `STEP` | Time since the last frame, counted in 1/60 s. 1.0 at 60 fps, 0.5 at 120. |
+| `keep(k)` | How much is left after this frame if `k` is left after 1/60 s. |
 | `AGE` | Seconds since this scene started. |
 | `PROGRESS` | 0 to 1 through a transition or event. |
 | `SEED` | A random number, new each time the scene starts. |
@@ -101,6 +103,6 @@ They are defined in [`common.glsl`](../assets/shaders/common.glsl). The rest of 
 
 ## Tips
 
-- Multiply movement and fading by time, not by frame, or the scene changes with the frame rate. That is why the example fades with `pow(0.2, DT)` and not a fixed `0.97`.
+- Multiply movement and fading by time, not by frame, or the scene changes with the frame rate. People run this at 60, 120 and 240 fps. In `warp`, multiply what you add and how far you move by `STEP`, and use `keep(0.97)` for fading and zooming instead of a fixed `0.97`.
 - Keep `pal`-driven parts dark in places. A picture with no black has no contrast on a beat.
 - Test one file with `Bloodmilk.exe --scene pulse_ring --demo` or `Bloodmilk.exe --transition soft_wipe --demo`, using the file name without `.glsl`. `--demo` plays a built-in 120 bpm beat.

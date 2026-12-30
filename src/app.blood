@@ -12,6 +12,8 @@ pub struct Args {
     pub check: bool = false
     /// Open the controls at the start.
     pub panel: bool = false
+    /// Keys to press at the start, separated by commas. For testing.
+    pub keys: str = ""
     /// Install this portable zip and restart. For testing updates.
     pub update: str = ""
     pub demo: bool = false
@@ -62,6 +64,20 @@ pub struct App {
     pub hide_browsers: bool = false
     /// Play the built-in test track instead of listening.
     pub demo: bool = false
+    /// Ignores the keyboard while pictures are taken.
+    pub deaf: bool = false
+    /// The F1 hotkey list is showing.
+    pub help: bool = false
+    /// A short message on the picture, and seconds left for it.
+    pub hud: str = ""
+    pub hud_left: f32 = 0.0
+    /// The slider the arrow keys change.
+    pub slider: u64 = 0
+    /// Seconds until the panel is told about changes made with keys, 0 = nothing to tell.
+    pub full_in: f32 = 0.0
+    /// The frame limit in force, 0 = none.
+    pub pace: i32 = 0
+    pub driver_limit: i32 = 0
 }
 
 fn note(text: str) needs { bloodmilk.native.Host } {
@@ -107,8 +123,6 @@ pub fn App.apply(mut a: App, move next: bloodmilk.config.Settings, first: bool) 
         bloodmilk.native.Host.fullscreen(flag(a.fullscreen), next.output.monitor)
     }
     let _ = bloodmilk.native.Gpu.set_vsync(flag(next.perf.vsync))
-    let gap: u32 = if next.perf.fps > 0 { 1000000 / next.perf.fps.to_u32() } else { 0 }
-    a.reflex = bloodmilk.native.Gpu.set_reflex(flag(next.perf.nvidia), gap) == 1
     if first || next.perf.scale != a.set.perf.scale || !next.perf.adaptive { a.scale = next.perf.scale }
     for i in 0..8 {
         let now = if i < next.browsers.len() { page(next.browsers[i]) } else { "" }
@@ -122,6 +136,24 @@ pub fn App.apply(mut a: App, move next: bloodmilk.config.Settings, first: bool) 
         }
     }
     a.set = move next
+    a.set_pace()
+}
+
+/// The frame limit to hold. VSync stops waiting while the window is covered, so
+/// it gets a limit too, a little above the display so the two never fight.
+fn wanted_pace(p: bloodmilk.config.Perf) -> i32 needs { bloodmilk.native.Host } {
+    if p.fps >= 0 { p.fps } else if p.vsync { bloodmilk.native.Host.refresh() * 41 / 40 + 1 } else { bloodmilk.native.Host.refresh() }
+}
+
+priv fn App.set_pace(mut a: App) needs { bloodmilk.native.Gpu, bloodmilk.native.Host } {
+    a.pace = wanted_pace(a.set.perf)
+    let gap: u32 = if a.pace > 0 { 1000000 / a.pace.to_u32() } else { 0 }
+    a.reflex = bloodmilk.native.Gpu.set_reflex(flag(a.set.perf.nvidia), gap) == 1
+}
+
+/// Follows the window to a display with another rate.
+pub fn App.keep_pace(mut a: App) needs { bloodmilk.native.Gpu, bloodmilk.native.Host } {
+    if wanted_pace(a.set.perf) != a.pace { a.set_pace() }
 }
 
 pub fn web_address(url: str) -> bool {
@@ -206,7 +238,8 @@ pub fn App.send_full(mut a: App) needs { bloodmilk.native.Audio, bloodmilk.nativ
     let l = bloodmilk.native.Gpu.adapters(mut b)
     let adapters = bloodmilk.native.text_of(b, l).lines()
     bloodmilk.native.Host.send(std.json.encode(bloodmilk.panel.Full {
-        version: bloodmilk.version.CURRENT.clone(), portable: a.portable, gpu, adapters, reflex: a.reflex, monitors: bloodmilk.native.Host.monitors(),
+        version: bloodmilk.version.CURRENT.clone(), portable: a.portable, gpu, adapters, reflex: a.reflex, monitors: bloodmilk.native.Host.monitors(), refresh: bloodmilk.native.Host.refresh(),
+        driver_limit: a.driver_limit, actions: bloodmilk.keys.actions(), home: bloodmilk.version.HOME.clone(),
         settings: a.set.clone(), scenes, devices, themes: bloodmilk.theme.builtin(),
     }))
 }
@@ -391,12 +424,13 @@ pub fn App.draw(mut a: App, w: i32, h: i32, dt: f32) needs { bloodmilk.native.Gp
         let fade = std.f32.min(std.f32.clamp(age / 0.8, 0.0, 1.0), std.f32.clamp((a.effect[0].length - age) / 2.0, 0.0, 1.0))
         a.stage.text(extra, t, 0, w, h, fade, beat)
     }
+    a.cards(dt)
 }
 
 /// Lowers the render size when the graphics card cannot keep up.
-pub fn App.adapt(mut a: App) needs { bloodmilk.native.Gpu } {
+pub fn App.adapt(mut a: App) needs { bloodmilk.native.Gpu, bloodmilk.native.Host } {
     if !a.set.perf.adaptive { return }
-    let budget: f32 = 1000.0 / (if a.set.perf.fps > 0 { a.set.perf.fps } else { 60 }).to_f32()
+    let budget: f32 = 1000.0 / (if a.set.perf.fps > 0 { a.set.perf.fps } else if a.set.perf.fps < 0 { bloodmilk.native.Host.refresh() } else { 60 }).to_f32()
     let ms = bloodmilk.native.Gpu.ms()
     a.gpu_slow = if ms > budget * 0.85 { a.gpu_slow + 1 } else { 0 }
     a.gpu_easy = if ms < budget * 0.5 { a.gpu_easy + 1 } else { 0 }
@@ -456,26 +490,176 @@ pub fn App.show_panel(mut a: App, on: bool) needs { bloodmilk.native.Host } {
     bloodmilk.native.Host.panel(flag(on))
 }
 
-pub fn App.key(mut a: App, k: str) needs { std.sys.Fs, bloodmilk.native.Audio, bloodmilk.native.Gpu, bloodmilk.native.Host } {
-    match k {
-        "F1" | "Tab" => {
-            a.show_panel(!a.panel)
+/// Shows a card at the bottom of the picture for a moment.
+pub fn App.flash(mut a: App, text: str) {
+    a.hud = text.clone()
+    a.hud_left = 2.5
+}
+
+/// Saves, and refreshes the open panel once the keys rest.
+priv fn App.changed(mut a: App) {
+    a.touch()
+    a.full_in = 0.3
+}
+
+priv fn App.sliders_card(a: App, at: u64) -> str {
+    let out = "# ${a.lib.scenes[at].name}\n"
+    let values = a.params_for(a.lib.scenes[at].id)
+    let list = a.lib.scenes[at].params.clone()
+    for i in 0..list.len() {
+        let v = if i < values.len() { values[i] } else { list[i].value }
+        let bar = ""
+        for k in 0..20 { bar.push(if k.to_f32() + 0.5 < v * 20.0 { "█" } else { "░" }) }
+        let mark = if i == a.slider { "▸ " } else { "   " }
+        out.push("$mark${list[i].name}\t$bar  ${(v * 100.0 + 0.5).to_i32()}%\n")
+    }
+    std.text.trim_end(out)
+}
+
+/// Moves, changes or resets the playing scene's sliders.
+priv fn App.adjust(mut a: App, action: str) {
+    let id = a.showing()
+    let .Some(at) = a.lib.index(id) else { return }
+    let n = a.lib.scenes[at].params.len()
+    if n == 0 {
+        a.flash("${a.lib.scenes[at].name} has no sliders")
+        return
+    }
+    a.slider = std.num.min(a.slider, n - 1)
+    match action {
+        "slider_prev" => { a.slider = (a.slider + n - 1) % n }
+        "slider_next" => { a.slider = (a.slider + 1) % n }
+        "slider_reset" => {
+            let rest: Vec<bloodmilk.config.SceneParams> = []
+            for p in a.set.params { if p.scene != id { rest.push(p.clone()) } }
+            a.set.params = rest
+            a.changed()
         }
-        "F11" | "Alt+Enter" => { a.set_fullscreen(!a.fullscreen) }
-        "Escape" => { if a.fullscreen { a.set_fullscreen(false) } }
-        "Space" | "Right" => { a.step(1) }
-        "Left" => { a.step(-1) }
-        "L" => {
+        _ => {
+            let values = a.params_for(id)
+            for i in values.len()..n { values.push(a.lib.scenes[at].params[i].value) }
+            let by: f32 = if action == "slider_more" { 0.05 } else { -0.05 }
+            values[a.slider] = std.f32.clamp(values[a.slider] + by, 0.0, 1.0)
+            let found = false
+            for p in mut a.set.params { if p.scene == id {
+                p.values = values.clone()
+                found = true
+            } }
+            if !found { a.set.params.push(bloodmilk.config.SceneParams { scene: id.clone(), values }) }
+            a.changed()
+        }
+    }
+    let card = a.sliders_card(at)
+    a.flash(card)
+}
+
+priv fn App.step_theme(mut a: App, by: u64) {
+    let names: Vec<str> = []
+    for t in a.set.themes { names.push(t.name.clone()) }
+    for t in bloodmilk.theme.builtin() { names.push(t.name.clone()) }
+    let at: u64 = 0
+    for i in 0..names.len() { if names[i] == a.set.look.theme { at = i } }
+    a.set.look.theme = names[(at + names.len() + by - 1) % names.len()].clone()
+    a.flash("Colour scheme: ${a.set.look.theme}")
+    a.changed()
+}
+
+priv fn App.step_time(mut a: App, by: f32) {
+    let name = a.set.playlist.clone()
+    let known = false
+    for p in a.set.playlists { if p.name == name { known = true } }
+    for i in 0..a.set.playlists.len() {
+        if a.set.playlists[i].name == name || (!known && i == 0) {
+            let s = std.f32.clamp(a.set.playlists[i].seconds + by, 5.0, 3600.0)
+            a.set.playlists[i].seconds = s
+            a.flash("Time per scene: ${s.to_i32()} s")
+        }
+    }
+    a.changed()
+}
+
+priv fn App.step_shuffle(mut a: App) {
+    let now = !a.set.current_playlist().shuffle
+    let name = a.set.current_playlist().name
+    for p in mut a.set.playlists { if p.name == name { p.shuffle = now } }
+    a.flash(if now { "Shuffle on" } else { "Shuffle off, playing in list order" })
+    a.changed()
+}
+
+fn on_off(what: str, on: bool) -> str { if on { "$what on" } else { "$what off" } }
+
+/// A key from the picture window or the panel. `again` marks auto-repeat.
+pub fn App.key(mut a: App, k: str, again: bool) needs { std.sys.Fs, bloodmilk.native.Audio, bloodmilk.native.Gpu, bloodmilk.native.Host } {
+    if k == "Escape" {
+        if a.help { a.help = false } else if a.fullscreen && !again { a.set_fullscreen(false) }
+        return
+    }
+    let action = bloodmilk.keys.action_for(a.set.keys, k)
+    if action.is_empty() || (again && action != "slider_less" && action != "slider_more") { return }
+    a.perform(action)
+}
+
+/// Does what src/keys.blood lists.
+pub fn App.perform(mut a: App, action: str) needs { std.sys.Fs, bloodmilk.native.Audio, bloodmilk.native.Gpu, bloodmilk.native.Host } {
+    if action.starts_with("slider_") {
+        a.adjust(action)
+        return
+    }
+    if action.starts_with("event_") && action != "event_stop" {
+        a.start_event((std.num.parse_i64(action[6..]) ?? 0) - 1)
+        return
+    }
+    match action {
+        "help" => { a.help = !a.help }
+        "panel" => { a.show_panel(!a.panel) }
+        "fullscreen" => { a.set_fullscreen(!a.fullscreen) }
+        "screenshot" => { a.screenshot() }
+        "next" => { a.step(1) }
+        "prev" => { a.step(-1) }
+        "auto" => {
             a.set.auto = !a.set.auto
-            a.touch()
-            a.send_full()
+            a.played = 0.0
+            a.flash(if a.set.auto { "Automatic changes resumed" } else { "Automatic changes paused" })
+            a.changed()
         }
-        "T" => { a.hide_text = !a.hide_text }
-        "B" => { a.hide_browsers = !a.hide_browsers }
-        "F12" => { a.screenshot() }
-        "0" => { a.stop_event() }
-        "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9" => { a.start_event((std.num.parse_i64(k) ?? 0) - 1) }
+        "shuffle" => { a.step_shuffle() }
+        "longer" => { a.step_time(5.0) }
+        "shorter" => { a.step_time(-5.0) }
+        "theme_next" => { a.step_theme(2) }
+        "theme_prev" => { a.step_theme(0) }
+        "texts" => {
+            a.hide_text = !a.hide_text
+            a.flash(on_off("Text", !a.hide_text))
+        }
+        "browsers" => {
+            a.hide_browsers = !a.hide_browsers
+            a.flash(on_off("Browser overlays", !a.hide_browsers))
+        }
+        "layer" => {
+            let next = a.set.clone()
+            next.audio.layer.on = !next.audio.layer.on
+            a.apply(move next, false)
+            a.flash(on_off("Second layer", a.set.audio.layer.on))
+            a.changed()
+        }
+        "event_stop" => { a.stop_event() }
         _ => {}
+    }
+}
+
+/// The hotkey list and the short messages, over everything else.
+priv fn App.cards(mut a: App, dt: f32) needs { bloodmilk.native.Gpu } {
+    if a.hud_left > 0.0 {
+        a.hud_left -= dt
+        let text = a.hud.clone()
+        a.stage.card(0, text, 0.9, std.f32.clamp(a.hud_left / 0.4, 0.0, 1.0))
+    }
+    if a.help {
+        let names: Vec<str> = []
+        for e in a.set.events { names.push(e.name.clone()) }
+        let now = if a.lib.index(a.showing()) is .Some(i) { a.lib.scenes[i].name.clone() } else { "" }
+        let auto = if a.set.auto { "changing by itself" } else { "automatic changes paused" }
+        a.stage.card(1, "${bloodmilk.keys.help(a.set.keys, names)}\n\nNow: $now, $auto", 0.5, 1.0)
     }
 }
 
@@ -500,7 +684,12 @@ pub fn App.command(mut a: App, json: str) needs { std.sys.Fs, bloodmilk.native.A
         return
     } }
     match c.cmd {
-        "ready" | "refresh" => { a.send_full() }
+        "ready" | "refresh" => {
+            a.driver_limit = bloodmilk.native.Gpu.driver_limit()
+            a.send_full()
+        }
+        "key" => { a.key(c.id, false) }
+        "website" => { let _ = bloodmilk.native.Host.open_web(bloodmilk.version.HOME) }
         "settings" => {
             if c.settings is .Some(s) {
                 a.apply(s.clone(), false)
@@ -610,7 +799,8 @@ pub fn App.poll(mut a: App, mut buf: [u8]) needs { std.sys.Fs, bloodmilk.native.
         let body = e[1..].clone()
         match e[0..1] {
             "Q" => { a.quit = true }
-            "K" => { a.key(body) }
+            "K" => { if !a.deaf { a.key(body, false) } }
+            "R" => { if !a.deaf { a.key(body, true) } }
             "P" => { a.command(body) }
             "B" => { note(body) }
             "D" => { a.dropped(body) }

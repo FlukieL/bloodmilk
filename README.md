@@ -6,7 +6,7 @@ A music visualizer for Windows in the spirit of Milkdrop. It listens to whatever
 
 **This is 0.1 alpha.** Expect rough edges.
 
-- 12 scenes, 3 overlay layers, 4 event effects and 10 transitions. Each is [one text file](docs/SCENES.md) you can edit live and share.
+- 28 scenes, 3 overlay layers, 4 event effects and 10 transitions. Each is [one text file](docs/SCENES.md) you can edit live and share.
 - Reacts to any output or input device, with beat detection. A second layer can react to its own input, such as a microphone.
 - Colour schemes that apply to every scene, plus your own.
 - Text and logos, and web pages as overlays, with transparent pages or a colour, dark or light key.
@@ -29,17 +29,30 @@ The files are not code-signed yet, so Windows SmartScreen may warn about them. B
 
 ## Use
 
-Play some music. The controls open on the first start, and with **F1** or a right-click after that.
+Play some music. The controls open on the first start, and with **F2** or a right-click after that. **F1** shows the hotkeys over the picture.
 
 | Key | |
 | --- | --- |
-| F1, Tab | Controls |
+| F1 | Show the hotkeys |
+| F2, Tab, right-click | Controls |
 | F11, double-click | Full screen |
-| Space or Right, Left | Next scene, previous scene |
-| L | Automatic changes on or off |
-| T, B | Hide or show text, browser overlays |
+| Space, Backspace | Next scene, previous scene |
+| P | Pause or resume automatic changes |
+| S | Shuffle on or off |
+| Page Up, Page Down | More or less time per scene |
+| Up, Down | Choose one of the scene's sliders |
+| Left, Right | Turn it down or up |
+| R | Reset the scene's sliders |
+| C, Shift+C | Next, previous colour scheme |
+| T, B, M | Text, browser overlays, second layer on or off |
 | 1 to 9, 0 | Start an event, stop it |
 | F12 | Screenshot |
+
+Change any of them under **Keys** in the controls.
+
+**Playlists:** under **Scenes**, drag scenes from the list into the playlist, drag them into order, give it a name and save.
+
+**Frame rate:** Bloodmilk follows your display. If it stays lower, look under **Performance**: it says so when NVIDIA's driver is set to limit it.
 
 For streaming, capture the Bloodmilk window in OBS with Window Capture or Game Capture.
 

@@ -16,6 +16,7 @@ fn args() -> bloodmilk.app.Args needs { std.sys.Env } {
             "--tour" => { out.tour = value }
             "--demo" => { out.demo = true }
             "--apply-update" => { out.update = value }
+            "--keys" => { out.keys = value }
             "--panel" => { out.panel = true }
             "--check" => { out.check = true }
             _ => {}
@@ -89,6 +90,7 @@ fn run(args: bloodmilk.app.Args) -> u8 needs { std.sys.Fs, std.sys.Clock, std.sy
         a.go(args.scene, true)
         a.set.auto = false
     }
+    if !args.shot.is_empty() { a.deaf = true }
     if !args.transition.is_empty() { a.set.transition.modes = [args.transition.clone()] }
     for i in 0..a.set.events.len() { if a.set.events[i].name == args.event { a.start_event(i.to_i64()) } }
     // The first start opens the controls, so nobody has to guess the key.
@@ -98,11 +100,13 @@ fn run(args: bloodmilk.app.Args) -> u8 needs { std.sys.Fs, std.sys.Clock, std.sy
         let _ = try std.sys.Fs.make_dir_all(args.tour)
         a.set.auto = false
         a.demo = true
+        a.deaf = true
     }
     if portable && !args.update.is_empty() {
         a.install_portable(args.update)
         if !a.quit { say("The update was not installed: ${bloodmilk.native.error()}") }
     }
+    if !args.keys.is_empty() { for k in args.keys.split(",") { a.key(k, false) } }
     let code = a.loop_until_quit(args)
     if a.dirty > 0.0 && args.tour.is_empty() { a.save() }
     bloodmilk.native.Audio.close(0)
@@ -134,6 +138,7 @@ fn bloodmilk.app.App.loop_until_quit(mut a: bloodmilk.app.App, args: bloodmilk.a
         total += dt
         a.poll(mut events)
         a.advance(dt)
+        a.keep_pace()
 
         let w: i32 = 0
         let h: i32 = 0
@@ -183,13 +188,17 @@ fn bloodmilk.app.App.loop_until_quit(mut a: bloodmilk.app.App, args: bloodmilk.a
                 if a.panel { a.send_full() }
             }
         }
+        if a.full_in > 0.0 {
+            a.full_in -= dt
+            if a.full_in <= 0.0 && a.panel { a.send_full() }
+        }
         if a.dirty > 0.0 {
             a.dirty -= dt
             if a.dirty <= 0.0 { a.save() }
         }
 
         // Reflex paces frames itself. A minimised window idles at ten a second.
-        let fps: u64 = if ready == 0 { 10 } else { a.set.perf.fps.to_u64() }
+        let fps: u64 = if ready == 0 { 10 } else { a.pace.to_u64() }
         if fps > 0 && (ready == 0 || !a.reflex) {
             next += 1000000000 / fps
             let t = std.sys.Clock.now()
