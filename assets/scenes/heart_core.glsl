@@ -1,6 +1,6 @@
 // name: Heart Core
 // author: Bloodmilk
-// mood: Pulsing, dark
+// tags: dark, moody
 // kind: scene
 // feedback: off
 // param: Spikes 0.5

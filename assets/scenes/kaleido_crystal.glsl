@@ -1,6 +1,6 @@
 // name: Kaleido Crystal
 // author: Bloodmilk
-// mood: Bright, trippy
+// tags: bright, trippy
 // kind: scene
 // param: Segments 0.4
 // param: Spin 0.4

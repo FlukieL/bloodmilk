@@ -1,6 +1,6 @@
 // name: Circuit Rush
 // author: Bloodmilk
-// mood: Fast, electric
+// tags: energetic, retro
 // param: Density 0.4
 // param: Speed 0.5
 vec4 comp(vec2 uv) {

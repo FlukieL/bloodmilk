@@ -1,6 +1,6 @@
 // name: Spectrum Rose
 // author: Bloodmilk
-// mood: Bright, elegant
+// tags: bright, elegant
 // kind: scene
 // param: Petals 0.4
 // param: Trail 0.6

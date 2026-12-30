@@ -13,8 +13,8 @@ pub struct Scene {
     pub id: str
     pub name: str
     pub author: str
-    /// A word or two on how it feels, shown under the name.
-    pub mood: str
+    /// How it feels, in lower case. The user's own scenes also get "yours".
+    pub tags: Vec<str>
     pub kind: Kind
     pub feedback: bool
     pub params: Vec<Param>
@@ -49,7 +49,7 @@ fn after(line: str, key: str) -> Option<str> {
 /// Reads the `// key: value` lines at the top of a scene file.
 pub fn parse(id: str, path: str, user: bool, source: str) -> Scene {
     let s = Scene {
-        id: id.clone(), name: id.clone(), author: "", mood: "", kind: .Scene, feedback: source.contains("vec4 warp("),
+        id: id.clone(), name: id.clone(), author: "", tags: if user { ["yours"] } else { [] }, kind: .Scene, feedback: source.contains("vec4 warp("),
         params: [], path: path.clone(), user, error: "", warp: 0, comp: 0, path_pipe: 0, stamp: 0,
     }
     if source.contains("vec3 transition(") { s.kind = .Transition }
@@ -58,7 +58,14 @@ pub fn parse(id: str, path: str, user: bool, source: str) -> Scene {
         if !line.starts_with("//") { break }
         if after(line, "name") is .Some(v) && v.len() > 0 { s.name = v.clone() }
         if after(line, "author") is .Some(v) { s.author = v.clone() }
-        if after(line, "mood") is .Some(v) { s.mood = v.clone() }
+        for key in ["tags", "mood"] { // 0.5.2 called this line "mood"
+            if after(line, key) is .Some(v) {
+                for word in v.split(",") {
+                    let tag = std.text.lower(word.trim())
+                    if tag.len() > 0 && s.tags.len() < 8 && !s.tags.contains(tag) { s.tags.push(tag) }
+                }
+            }
+        }
         if after(line, "kind") is .Some(v) {
             if v == "layer" { s.kind = .Layer }
             if v == "event" { s.kind = .Event }
@@ -244,9 +251,15 @@ pub fn Library.playable(lib: Library, i: u64, kind: Kind) -> bool {
     lib.scenes[i].comp > 0 && lib.scenes[i].kind == kind
 }
 
-/// The ids a playlist can use, in its order.
-pub fn Library.pool(lib: Library, wanted: Vec<str>) -> Vec<str> {
+/// The ids a playlist can use, in its order. A playlist with tags plays every
+/// scene that has one of them, so new scenes join by themselves.
+pub fn Library.pool(lib: Library, wanted: Vec<str>, tags: Vec<str>) -> Vec<str> {
     let out: Vec<str> = []
+    for i in 0..lib.scenes.len() {
+        if !lib.playable(i, .Scene) { continue }
+        for t in tags { if lib.scenes[i].tags.contains(t) { out.push(lib.scenes[i].id.clone()); break } }
+    }
+    if !out.is_empty() { return out }
     for w in wanted { if lib.index(w) is .Some(i) && lib.playable(i, .Scene) { out.push(w.clone()) } }
     if !out.is_empty() { return out }
     for i in 0..lib.scenes.len() { if lib.playable(i, .Scene) { out.push(lib.scenes[i].id.clone()) } }
@@ -273,4 +286,9 @@ test "scene headers" {
     assert s.params.len() == 2 && s.params[0].name == "Fade out" && s.params[0].value == 0.25 && s.params[1].value == 0.5
     assert parse("y", "p", true, "vec4 warp(vec2 uv) {}").feedback
     assert parse("t", "p", true, "// name: T\nvec3 transition(vec2 uv, float t) {}").kind == .Transition
+}
+
+test "tags are read from the top of a scene" {
+    let s = parse("a", "a.glsl", true, "// name: A\n// tags: Calm, dreamy , calm,\nvec4 comp(vec2 uv) {}\n// tags: late")
+    assert std.text.join(s.tags, "|") == "yours|calm|dreamy"
 }

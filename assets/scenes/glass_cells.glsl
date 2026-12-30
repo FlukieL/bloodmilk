@@ -1,6 +1,6 @@
 // name: Glass Cells
 // author: Bloodmilk
-// mood: Bright, playful
+// tags: bright, playful
 // param: Size 0.4
 // param: Lead 0.4
 vec4 comp(vec2 uv) {

@@ -1,6 +1,6 @@
 // name: Vinyl Groove
 // author: Bloodmilk
-// mood: Groovy, warm
+// tags: calm, retro
 // param: Tilt 0.4
 // param: Light 0.5
 vec4 comp(vec2 uv) {

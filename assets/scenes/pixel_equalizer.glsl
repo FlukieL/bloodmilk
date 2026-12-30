@@ -1,6 +1,6 @@
 // name: Pixel Equalizer
 // author: Bloodmilk
-// mood: Punchy, retro
+// tags: energetic, playful, retro
 // param: Columns 0.4
 // param: Mirror 0.0
 vec4 comp(vec2 uv) {

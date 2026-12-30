@@ -101,21 +101,43 @@ function colorChoice(p) {
 }
 
 // ---- Scene list and playlist builder ----
-let filter = '', list = null, draft = null, drag = null;
+let filter = '', picked = [], list = null, draft = null, drag = null;
 const sceneName = id => (full.scenes.find(s => s.id === id) || { name: id }).name;
 function thumb(s) {
   const box = el('span', { className: 'thumb' });
   if (s && !s.user) box.append(el('img', { src: `thumbs/${s.id}.jpg`, alt: '', draggable: false, loading: 'lazy', onerror: e => e.target.remove() }));
   return box;
 }
+const title = t => t[0].toUpperCase() + t.slice(1);
+const allTags = () => [...new Set(ofKind('scene').flatMap(s => s.tags))].sort();
+const tagged = tags => ofKind('scene').filter(s => !s.error && s.tags.some(t => tags.includes(t)));
+const mixName = tags => tags.map(title).join(', ');
+const flip = (tags, t) => allTags().filter(x => x === t ? !tags.includes(x) : tags.includes(x));
+function chips(tags, choose, atLeast = 0) {
+  return el('div', { className: 'tags', role: 'group', 'aria-label': 'Tags' }, allTags().map(t => { const on = tags.includes(t); return el('button', { type: 'button', 'data-tag': t, 'aria-pressed': on, disabled: on && tags.length <= atLeast, onclick: () => choose(flip(tags, t)) }, title(t), el('small', {}, ofKind('scene').filter(s => s.tags.includes(t)).length)); }));
+}
+// The tags above the scene list. They narrow the list and can become a playlist.
+function refind() {
+  const had = document.activeElement && document.activeElement.dataset.tag;
+  $('tags').replaceChildren(chips(picked, now => { picked = now; refind(); }));
+  const n = tagged(picked).length;
+  $('mix').replaceChildren(...(picked.length ? [button(`Play these ${n}`, playMix, { className: 'main', id: 'play-mix', disabled: !n }), button('Clear tags', () => { picked = []; refind(); }, { className: 'quiet' }), el('span', {}, 'Scenes you add later with these tags join in.')] : []));
+  list.replaceChildren(...rows());
+  if (had) $('tags').querySelector(`[data-tag="${CSS.escape(had)}"]`).focus();
+}
+function playMix() {
+  const tags = [...picked], name = mixName(tags), old = S.playlists.find(p => p.name === name);
+  if (old) Object.assign(old, { tags, scenes: [], pins: [] }); else S.playlists.push({ ...structuredClone(playingList()), name, tags, scenes: [], pins: [] });
+  S.playlist = name; S.auto = true; draft = null; again(); toast(`Playing "${name}". It is saved under Playlists.`);
+}
 function rows() {
   const want = filter.trim().toLowerCase();
-  const found = ofKind('scene').filter(s => (s.name + ' ' + s.mood + ' ' + s.author).toLowerCase().includes(want));
+  const found = ofKind('scene').filter(s => (!picked.length || s.tags.some(t => picked.includes(t))) && (s.name + ' ' + s.tags.join(' ') + ' ' + s.author).toLowerCase().includes(want));
   return found.length ? found.map(s => el('div', { className: 'item', draggable: true, ondragstart: e => { drag = { id: s.id }; e.dataTransfer.effectAllowed = 'copy'; e.dataTransfer.setData('text/plain', s.id); }, ondragend: () => { drag = null; } },
-    el('button', { type: 'button', 'data-scene': s.id, title: s.author ? 'Play. Made by ' + s.author : 'Play', className: 'play ' + (s.error ? 'bad ' : '') + (s.id === live.scene ? 'on' : ''), onclick: () => send('play', { id: s.id }) }, thumb(s), el('span', {}, s.name, el('small', {}, s.user ? (s.mood ? 'Yours, ' + s.mood.toLowerCase() : 'Yours') : s.mood || s.author))),
-    button('+', () => { place(s.id, Infinity); }, { title: 'Add to the playlist', className: 'quiet', 'aria-label': `Add ${s.name} to the playlist` }))) : [el('p', {}, 'No scene has that name.')];
+    el('button', { type: 'button', 'data-scene': s.id, title: s.author ? 'Play. Made by ' + s.author : 'Play', className: 'play ' + (s.error ? 'bad ' : '') + (s.id === live.scene ? 'on' : ''), onclick: () => send('play', { id: s.id }) }, thumb(s), el('span', {}, s.name, el('span', { className: 'has' }, s.tags.map(t => el('i', { className: picked.includes(t) ? 'on' : '' }, title(t)))))),
+    button('+', () => { place(s.id, Infinity); }, { title: 'Add to the playlist', className: 'quiet', 'aria-label': `Add ${s.name} to the playlist` }))) : [el('p', {}, 'No scene fits.')];
 }
-function newDraft(p) { draft = { name: p.scenes.length ? p.name : '', scenes: [...p.scenes], pins: Object.fromEntries(p.pins.map(x => [x.scene, x.theme])), dirty: false }; }
+function newDraft(p) { draft = { name: p.scenes.length && !p.tags.length ? p.name : '', scenes: [...p.scenes], pins: Object.fromEntries(p.pins.map(x => [x.scene, x.theme])), dirty: false }; }
 // Puts a scene at a position. One already in the list moves there.
 function place(id, at) {
   const was = draft.scenes.indexOf(id);
@@ -129,7 +151,7 @@ function saveDraft() {
   if (!name) do name = 'Playlist ' + ++n; while (S.playlists.some(p => p.name === name));
   const old = S.playlists.find(p => p.name === name), now = S.playlists.find(p => p.name === S.playlist) || S.playlists[0];
   const pins = draft.scenes.filter(id => draft.pins[id]).map(id => ({ scene: id, theme: draft.pins[id] }));
-  if (old) Object.assign(old, { scenes: [...draft.scenes], pins }); else S.playlists.push({ ...structuredClone(now), name, scenes: [...draft.scenes], pins });
+  if (old) Object.assign(old, { scenes: [...draft.scenes], pins, tags: [] }); else S.playlists.push({ ...structuredClone(now), name, scenes: [...draft.scenes], pins, tags: [] });
   S.playlist = name; draft = null; again(); toast(`Saved and playing "${name}".`);
 }
 function builder() {
@@ -145,7 +167,7 @@ function builder() {
     el('span', { className: 'num' }, i + 1), thumb(full.scenes.find(s => s.id === id)), el('span', { className: 'grow' }, sceneName(id)),
     el('select', { className: 'pin', title: 'Colours for this scene', 'aria-label': 'Colours for ' + sceneName(id), onchange: e => { draft.pins[id] = e.target.selectedIndex ? allThemes()[e.target.selectedIndex - 1].name : ''; draft.dirty = true; redraft(); } }, el('option', { selected: !draft.pins[id] }, 'Any colours'), allThemes().map(t => el('option', { selected: draft.pins[id] === t.name }, t.name))),
     button('↑', () => place(id, i - 1), { disabled: !i, className: 'quiet', 'aria-label': 'Move up' }), button('↓', () => place(id, i + 2), { disabled: i === draft.scenes.length - 1, className: 'quiet', 'aria-label': 'Move down' }),
-    button('×', () => { draft.scenes.splice(i, 1); draft.dirty = true; redraft(); }, { className: 'quiet', 'aria-label': 'Remove ' + sceneName(id) }))) : [el('p', {}, 'Drag scenes here from the list, or press + beside one.')]));
+    button('×', () => { draft.scenes.splice(i, 1); draft.dirty = true; redraft(); }, { className: 'quiet', 'aria-label': 'Remove ' + sceneName(id) }))) : [el('p', {}, p.tags.length ? `Follows the tags ${mixName(p.tags)}: ${tagged(p.tags).length} scenes. Drag scenes here to make a new playlist by hand.` : 'Drag scenes here from the list, or press + beside one.')]));
   return [el('h2', {}, 'Playlist'),
     field('Playing', el('select', { onchange: e => { S.playlist = S.playlists[e.target.selectedIndex].name; draft = null; again(); } }, S.playlists.map(x => el('option', { selected: x === p }, x.name)))),
     zone, el('div', { className: 'row save' }, el('input', { type: 'text', id: 'draft-name', placeholder: 'Playlist name', 'aria-label': 'Playlist name', value: draft.name, oninput: e => { draft.name = e.target.value; draft.dirty = true; $('draft-save').disabled = !draft.scenes.length; } }),
@@ -186,7 +208,7 @@ const pages = {
     const scenes = ofKind('scene');
     return [el('div', { className: 'split' },
       el('section', { className: 'library' }, el('h2', {}, `Scenes (${scenes.length})`),
-        el('input', { type: 'text', id: 'find', placeholder: 'Find a scene or a mood', value: filter, spellcheck: false, 'aria-label': 'Find a scene', oninput: e => { filter = e.target.value; list.replaceChildren(...rows()); } }),
+        el('input', { type: 'text', id: 'find', placeholder: 'Find a scene', value: filter, spellcheck: false, 'aria-label': 'Find a scene', oninput: e => { filter = e.target.value; list.replaceChildren(...rows()); } }), el('div', { id: 'tags' }), el('div', { className: 'mix', id: 'mix' }),
         list = el('div', { className: 'list', id: 'library' }, rows()), broken(scenes)),
       el('section', {}, el('h2', {}, 'Sliders for ' + (scenes.find(s => s.id === live.scene) || { name: 'this scene' }).name), sceneParams(live.scene), el('div', { id: 'builder' }, builder()),
         el('h2', {}, 'Add more'), el('p', {}, 'Drop a .glsl scene or transition file onto the picture window, or put it in one of these folders. Edits show up as soon as you save.'),
@@ -196,8 +218,12 @@ const pages = {
     const p = S.playlists.find(x => x.name === S.playlist) || S.playlists[0];
     return [el('h2', {}, 'Playlist'),
       field('Playing', el('select', { id: 'playing', onchange: e => { S.playlist = S.playlists[e.target.selectedIndex].name; draft = null; again(); } }, S.playlists.map(x => el('option', { selected: x === p }, x.name)))),
+      p.tags.length ? [el('p', {}, `Plays every scene with one of these tags, ${tagged(p.tags).length} right now. New ones join by themselves.`), chips(p.tags, now => {
+        const name = mixName(now), same = p.name === mixName(p.tags) && !S.playlists.some(x => x.name === name);
+        p.tags = now; if (same) p.name = S.playlist = name; again();
+      }, 1)] :
       el('p', {}, p.scenes.length ? `${p.scenes.length} scenes: ${p.scenes.map(sceneName).join(', ')}.` : 'Plays every scene, new ones included.'),
-      el('div', { className: 'row' }, button(p.scenes.length ? 'Edit its scenes' : 'Build a playlist', () => { draft = null; tab = 'Scenes'; draw(); }), button('Delete', () => { S.playlists = S.playlists.filter(x => x !== p); S.playlist = S.playlists[0].name; draft = null; again(); }, { disabled: S.playlists.length < 2, className: 'quiet' })),
+      el('div', { className: 'row' }, button(p.scenes.length && !p.tags.length ? 'Edit its scenes' : 'Build a playlist', () => { draft = null; tab = 'Scenes'; draw(); }), button('Delete', () => { S.playlists = S.playlists.filter(x => x !== p); S.playlist = S.playlists[0].name; draft = null; again(); }, { disabled: S.playlists.length < 2, className: 'quiet' })),
       range('Time per scene', p, 'seconds', 5, 300, 1, null, v => v + ' s'), check('Shuffle', p, 'shuffle', 'Off plays the scenes in the order of the list.'), check('Change on the beat', p, 'on_beat', 'Waits up to four seconds for a beat.'),
       colorChoice(p), el('h2', {}, 'Transitions'), range('Length', S.transition, 'seconds', 0, 15, 0.1, null, v => (+v).toFixed(1) + ' s'),
       el('p', {}, 'Ticked transitions are picked at random. With none ticked, all of them are used.'),
@@ -316,15 +342,15 @@ function moveHere() {
 
 // ---- Click the logo ----
 let pours = 0, poured = 0, streams = [], flood = 0, pouring = false;
-const MOO = ['Moo.', 'Type O-moo negative.', 'Best served loud.', 'Do not refrigerate.', 'Shaken, stirred and slightly curdled.'];
-// The words grow out of the drop in the logo, wobble, and are pulled back in.
+const MOO = ['Moo.', 'Type O-moo negative.', 'Best served loud.', 'Do not refrigerate.', 'Slightly curdled.'];
+// The third and fourth clicks get a word. It fades in under the logo and out again.
 function moo(words) {
   const n = $('moo'), drop = document.querySelector('#brand svg').getBoundingClientRect();
-  n.textContent = words; n.style.left = drop.left + drop.width / 2 - 22 + 'px'; n.style.top = drop.bottom + 12 + 'px';
-  n.getAnimations().forEach(a => a.cancel());
-  const on = { visibility: 'visible' };
-  n.animate(calm.matches ? [{ ...on, opacity: 0 }, { ...on, opacity: 1, offset: .08 }, { ...on, opacity: 1, offset: .9 }, { ...on, opacity: 0 }] :
-    [{ ...on, transform: 'translateY(-22px) scale(0)' }, { ...on, transform: 'scale(1.16, .9)', offset: .07 }, { ...on, transform: 'scale(.94, 1.07)', offset: .11 }, { ...on, transform: 'scale(1.03, .98)', offset: .15 }, { ...on, transform: 'none', offset: .19 }, { ...on, transform: 'none', offset: .92 }, { ...on, transform: 'translateY(-22px) scale(0)' }], { duration: 3400, easing: 'ease-in-out' });
+  n.getAnimations().forEach(a => a.cancel()); n.textContent = words;
+  if (!words) return;
+  n.style.left = drop.left + drop.width / 2 - 22 + 'px'; n.style.top = drop.bottom + 12 + 'px';
+  const on = { visibility: 'visible', opacity: 1, transform: 'none' }, off = { visibility: 'visible', opacity: 0, transform: calm.matches ? 'none' : 'translateY(-5px)' };
+  n.animate([off, { ...on, offset: .1 }, { ...on, offset: .85 }, { ...off, transform: 'none' }], { duration: 3000, easing: 'ease-out' });
 }
 // Blood and milk folded into each other. Drawn by the graphics card, small, then stretched.
 let marble = null;
@@ -357,8 +383,8 @@ function swirl(w, h, t) {
 function pour() {
   if (performance.now() - poured > 20000) pours = 0; // left alone, it starts small again
   poured = performance.now();
-  const level = pours++ % MOO.length; // a tiny drip first, everything by the fifth click
-  moo(MOO[level]);
+  const level = pours++ % 5; // a tiny drip first, everything by the fifth click
+  moo(level === 2 ? MOO[Math.floor(Math.random() * MOO.length)] : level === 3 ? 'One more and it spills.' : '');
   if (calm.matches) return;
   document.querySelector('#brand svg').animate([0, 1, -.2, .55, 0].map(s => ({ transform: `scale(${1 + s * (.08 + level * .06)})` })), { duration: 620, easing: 'ease-in-out' });
   const now = performance.now(), brand = $('brand').getBoundingClientRect();
@@ -404,13 +430,32 @@ function draw() {
   const page = $('page'), at = page.scrollTop, libraryAt = $('library') ? $('library').scrollTop : 0, id = document.activeElement && document.activeElement.id;
   serial = 0;
   page.replaceChildren(...pages[tab]().flat(9).filter(Boolean));
+  if ($('tags')) refind();
   page.scrollTop = at;
   if ($('library')) $('library').scrollTop = libraryAt;
   if (id && $(id)) $(id).focus();
   if (!tabs) { tabs = Object.keys(pages).map(t => el('button', { type: 'button', role: 'tab', title: t, 'aria-label': t, onclick: () => { tab = t; capture = ''; draw(); } }, icon(ICONS[t]), el('span', {}, t))); $('tabs').append(...tabs); }
   Object.keys(pages).forEach((t, i) => { tabs[i].setAttribute('aria-selected', t === tab); if (t === 'About') tabs[i].lastChild.textContent = ['available', 'staged'].includes(update.state) ? 'About (update)' : t; });
   moveHere();
-  $('auto').setAttribute('aria-pressed', S.auto);
+  showAuto();
+}
+// ---- Play and pause. Blood and milk splash out on play and are drawn back in on pause ----
+let going = null;
+function showAuto() {
+  if (going === S.auto) return;
+  const b = $('auto'), first = going === null; going = S.auto;
+  b.classList.toggle('going', going); b.lastChild.textContent = going ? 'Pause' : 'Play'; b.title = going ? 'Stay on this scene' : 'Change scenes by themselves';
+  if (first || calm.matches) return;
+  b.animate((going ? [1, .88, 1.1, 1] : [1, 1.08, .92, 1]).map(s => ({ transform: `scale(${s})` })), { duration: 420, easing: 'ease-out' });
+  const r = b.getBoundingClientRect(), n = 18;
+  for (let i = 0; i < n; i++) {
+    const a = (i + Math.random() * .6) / n * Math.PI * 2, far = 26 + Math.random() * 34, size = 4 + Math.random() * 7, x = r.left + r.width / 2, y = r.top + r.height / 2;
+    const d = el('span', { className: 'splash' }); Object.assign(d.style, { left: x - size / 2 + 'px', top: y - size / 2 + 'px', width: size + 'px', height: size + 'px', background: i % 2 ? '#fff4e6' : '#e02748' });
+    const near = `translate(${Math.cos(a) * r.width * .45}px, ${Math.sin(a) * r.height * .45}px)`, out = `translate(${Math.cos(a) * (r.width * .45 + far)}px, ${Math.sin(a) * (r.height * .45 + far)}px)`;
+    const steps = [{ transform: near + ' scale(1)', opacity: 1 }, { transform: out + ' scale(.9)', opacity: 1, offset: .6 }, { transform: out + ' translateY(16px) scale(.2)', opacity: 0 }];
+    document.body.append(d);
+    d.animate(going ? steps : [{ transform: out + ' scale(.2)', opacity: 0 }, { transform: out + ' scale(.9)', opacity: 1, offset: .35 }, { transform: near + ' scale(.5)', opacity: 1, offset: .95 }, { transform: near + ' scale(0)', opacity: 0 }], { duration: going ? 700 : 520, easing: going ? 'cubic-bezier(.1, .7, .4, 1)' : 'ease-in' }).onfinish = () => d.remove();
+  }
 }
 let toastTimer;
 function toast(t) { $('toast').textContent = t; $('toast').classList.add('show'); clearTimeout(toastTimer); toastTimer = setTimeout(() => $('toast').classList.remove('show'), 4500); }
@@ -425,7 +470,7 @@ function receive(m) {
     live = m;
     const s = full.scenes.find(x => x.id === m.scene);
     $('scene').textContent = s ? s.name : '';
-    $('left').textContent = m.left < 0 ? 'staying here' : `next in ${Math.ceil(m.left)} s`;
+    $('left').textContent = m.left < 0 ? 'paused' : `next in ${Math.ceil(m.left)} s`;
     $('stats').textContent = `${Math.round(m.fps)} fps   GPU ${m.gpu_ms.toFixed(1)} ms   ${m.width} x ${m.height}` + (m.bpm ? `   ${Math.round(m.bpm)} bpm` : '') + (m.main_state === 3 ? '   Waiting for the audio device' : '');
     $('event').textContent = m.event ? `Now: ${m.event}` : m.upcoming ? `${m.upcoming} in ${span(m.upcoming_in)}` : '';
     if ($('loud')) { $('loud').value = m.loud; $('loud-state').textContent = m.layer_shown > .5 ? 'Showing' : 'Hidden'; }
@@ -438,6 +483,6 @@ for (const b of document.querySelectorAll('[data-window]')) b.onclick = () => se
 const sized = () => { /* the outer size is late here */ const big = innerWidth >= screen.availWidth && innerHeight >= screen.availHeight - 1; document.body.classList.toggle('big', big); $('maximize').setAttribute('aria-label', big ? 'Restore' : 'Maximize'); if (tabs) moveHere(); };
 let settle; addEventListener('resize', () => { sized(); clearTimeout(settle); settle = setTimeout(sized, 250); }); sized();
 $('brand').onclick = pour;
-$('auto').onclick = () => { S.auto = !S.auto; $('auto').setAttribute('aria-pressed', S.auto); changed(); };
+$('auto').onclick = () => { if (!S) return; S.auto = !S.auto; showAuto(); changed(); };
 if (host) { host.addEventListener('message', e => receive(e.data)); send('ready'); }
 window.receive = receive; // lets tools/ui-test.html drive the page without the app

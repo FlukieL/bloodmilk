@@ -15,7 +15,7 @@ The file starts with comment lines, with no blank line between them:
 ```glsl
 // name: Neon Highway
 // author: Your name
-// mood: Calm, dreamy
+// tags: calm, dreamy
 // kind: scene
 // param: Speed 0.5
 // param: Hill height 0.6
@@ -24,8 +24,8 @@ The file starts with comment lines, with no blank line between them:
 | Line | Meaning |
 | --- | --- |
 | `name` | Shown in the control panel. |
-| `author` | Shown under the name, unless there is a mood. |
-| `mood` | How it feels, in a word or two. Shown under the name, and found by the search box. |
+| `author` | Shown when the mouse rests on the scene. |
+| `tags` | How it feels, separated by commas, up to eight. People pick tags to make playlists that follow them. Use these where they fit: bright, calm, dark, dreamy, elegant, energetic, hypnotic, moody, playful, retro, spacey, trippy. |
 | `kind` | `scene` (the default), `layer` (drawn on top, driven by the second audio input) or `event` (drawn on top while an event runs). Transitions need no `kind`. |
 | `param` | A slider: its name, then its starting value from 0 to 1. Up to 8. Read the first with `param(0)`. |
 

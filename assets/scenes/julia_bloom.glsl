@@ -1,6 +1,6 @@
 // name: Julia Bloom
 // author: Bloodmilk
-// mood: Hypnotic, slow
+// tags: hypnotic, trippy
 // kind: scene
 // feedback: off
 // param: Zoom 0.4

@@ -1,6 +1,6 @@
 // name: Ridge Lines
 // author: Bloodmilk
-// mood: Minimal, moody
+// tags: elegant, moody
 // param: Height 0.5
 // param: Lines 0.5
 vec4 comp(vec2 uv) {

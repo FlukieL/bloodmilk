@@ -1,6 +1,6 @@
 // name: Hex Pulse
 // author: Bloodmilk
-// mood: Punchy, precise
+// tags: bright, energetic
 // kind: scene
 // feedback: off
 // param: Size 0.4

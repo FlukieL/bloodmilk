@@ -48,6 +48,8 @@ pub struct Playlist {
     pub name: str = "All scenes"
     /// Scene ids. Empty means every scene.
     pub scenes: Vec<str> = []
+    /// With tags, it plays every scene that has one of them, and `scenes` is not used.
+    pub tags: Vec<str> = []
     pub shuffle: bool = true
     pub seconds: f32 = 30.0
     /// Hold the change until the next beat, for up to four seconds.

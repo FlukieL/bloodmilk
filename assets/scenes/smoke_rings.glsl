@@ -1,6 +1,6 @@
 // name: Smoke Rings
 // author: Bloodmilk
-// mood: Mellow, smoky
+// tags: dreamy, moody
 // param: Size 0.5
 // param: Swirl 0.5
 vec4 warp(vec2 uv) {

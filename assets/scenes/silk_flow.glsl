@@ -1,6 +1,6 @@
 // name: Silk Flow
 // author: Bloodmilk
-// mood: Smooth, elegant
+// tags: calm, elegant
 // param: Waves 0.5
 // param: Threads 0.5
 vec4 comp(vec2 uv) {

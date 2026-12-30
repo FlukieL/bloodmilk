@@ -162,8 +162,12 @@ pub fn App.apply(mut a: App, move next: bloodmilk.config.Settings, first: bool) 
         }
     }
     if next.look.theme != a.set.look.theme { a.tint = .None }
+    let list = next.current_playlist()
+    let switched = !first && list.name != a.set.current_playlist().name
     a.set = move next
     a.set_pace()
+    // Another playlist starts at once, unless the scene on screen is in it.
+    if switched && !a.cast.is_empty() && !a.lib.pool(list.scenes, list.tags).contains(a.showing()) { a.step(1) }
 }
 
 /// The frame limit to hold. VSync stops waiting while the window is covered, so
@@ -273,7 +277,7 @@ pub fn App.step(mut a: App, by: i64) needs { bloodmilk.native.Gpu } {
             }
         }
     }
-    let pool = a.lib.pool(list.scenes)
+    let pool = a.lib.pool(list.scenes, list.tags)
     if bloodmilk.show.next_scene(pool, cur, list.shuffle, by, mut a.rng) is .Some(id) {
         if by > 0 {
             a.history.push(cur.clone())
@@ -297,7 +301,7 @@ pub fn App.send_full(mut a: App) needs { bloodmilk.native.Audio, bloodmilk.nativ
     let scenes: Vec<bloodmilk.panel.SceneInfo> = []
     for s in a.lib.scenes {
         scenes.push(bloodmilk.panel.SceneInfo {
-            id: s.id.clone(), name: s.name.clone(), author: s.author.clone(), mood: s.mood.clone(), kind: bloodmilk.panel.kind_name(s.kind),
+            id: s.id.clone(), name: s.name.clone(), author: s.author.clone(), tags: s.tags.clone(), kind: bloodmilk.panel.kind_name(s.kind),
             user: s.user, error: s.error.clone(), params: s.params.clone(),
         })
     }
