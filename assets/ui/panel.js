@@ -24,8 +24,9 @@ function field(label, input, note, out) {
   return el('div', { className: 'field' }, el('label', { htmlFor: input.id }, label), input, out || el('span'), note && el('small', {}, note));
 }
 function range(label, o, k, min, max, step = 0.01, note, show = v => step >= 1 ? v : (+v).toFixed(2)) {
-  const out = el('output', {}, show(o[k]));
-  return field(label, el('input', { type: 'range', min, max, step, value: o[k], oninput: e => { o[k] = +e.target.value; out.textContent = show(o[k]); changed(); } }), note, out);
+  const out = el('output', {}, show(o[k])), fill = n => n.style.setProperty('--at', (n.value - min) / (max - min));
+  const bar = el('input', { type: 'range', min, max, step, value: o[k], oninput: e => { o[k] = +e.target.value; out.textContent = show(o[k]); fill(e.target); changed(); } }); fill(bar);
+  return field(label, bar, note, out);
 }
 const percent = (label, o, k, min = 0, max = 1, note) => range(label, o, k, min, max, 0.01, note, v => Math.round(v * 100) + '%');
 const check = (label, o, k, note, then) => field(label, el('input', { type: 'checkbox', checked: o[k], onchange: e => { o[k] = e.target.checked; changed(); then && then(); } }), note);
@@ -53,6 +54,15 @@ function sceneParams(id) {
     button('Reset sliders', () => { S.params = S.params.filter(x => x.scene !== id); again(); }, { className: 'quiet' }));
 }
 const broken = list => list.filter(s => s.error).map(s => el('details', { className: 'card' }, el('summary', {}, s.name, el('small', {}, 'has an error')), el('div', {}, el('pre', {}, s.error))));
+// Puts every heading and what follows it in a box of its own.
+function boxes(nodes) {
+  const out = [];
+  for (const n of nodes.flat(9).filter(Boolean)) {
+    if (!out.length || n.tagName === 'H2') out.push(el('section', { className: 'box' }));
+    out[out.length - 1].append(n);
+  }
+  return out;
+}
 const openCards = new Set();
 function card(key, title, sub, ...kids) {
   return el('details', { className: 'card', open: openCards.has(key), ontoggle: e => e.target.open ? openCards.add(key) : openCards.delete(key) }, el('summary', {}, title, sub && el('small', {}, sub)), el('div', {}, kids));
@@ -101,7 +111,8 @@ function colorChoice(p) {
 }
 
 // ---- Scene list and playlist builder ----
-let filter = '', picked = [], list = null, draft = null, drag = null;
+let filter = '', picked = [], list = null, draft = null, drag = null, late = false;
+function dropped() { drag = null; if (late) draw(); } // a redraw in the middle would end the drag
 const sceneName = id => (full.scenes.find(s => s.id === id) || { name: id }).name;
 function thumb(s) {
   const box = el('span', { className: 'thumb' });
@@ -133,7 +144,7 @@ function playMix() {
 function rows() {
   const want = filter.trim().toLowerCase();
   const found = ofKind('scene').filter(s => (!picked.length || s.tags.some(t => picked.includes(t))) && (s.name + ' ' + s.tags.join(' ') + ' ' + s.author).toLowerCase().includes(want));
-  return found.length ? found.map(s => el('div', { className: 'item', draggable: true, ondragstart: e => { drag = { id: s.id }; e.dataTransfer.effectAllowed = 'copy'; e.dataTransfer.setData('text/plain', s.id); }, ondragend: () => { drag = null; } },
+  return found.length ? found.map(s => el('div', { className: 'item', draggable: true, ondragstart: e => { drag = { id: s.id }; e.dataTransfer.effectAllowed = 'copy'; e.dataTransfer.setData('text/plain', s.id); }, ondragend: dropped },
     el('button', { type: 'button', 'data-scene': s.id, title: s.author ? 'Play. Made by ' + s.author : 'Play', className: 'play ' + (s.error ? 'bad ' : '') + (s.id === live.scene ? 'on' : ''), onclick: () => send('play', { id: s.id }) }, thumb(s), el('span', {}, s.name, el('span', { className: 'has' }, s.tags.map(t => el('i', { className: picked.includes(t) ? 'on' : '' }, title(t)))))),
     button('+', () => { place(s.id, Infinity); }, { title: 'Add to the playlist', className: 'quiet', 'aria-label': `Add ${s.name} to the playlist` }))) : [el('p', {}, 'No scene fits.')];
 }
@@ -162,8 +173,8 @@ function builder() {
   const mark = i => [...zone.querySelectorAll('.item')].forEach((n, k, all) => { n.classList.toggle('before', k === i); n.classList.toggle('after', i === all.length && k === i - 1); });
   zone.ondragover = e => { if (!drag) return; e.preventDefault(); e.dataTransfer.dropEffect = drag.from ? 'move' : 'copy'; zone.classList.add('over'); mark(at(e)); };
   zone.ondragleave = e => { if (!zone.contains(e.relatedTarget)) { zone.classList.remove('over'); mark(-1); } };
-  zone.ondrop = e => { if (!drag) return; e.preventDefault(); const id = drag.id; drag = null; place(id, at(e)); };
-  zone.append(...(draft.scenes.length ? draft.scenes.map((id, i) => el('div', { className: 'item', draggable: true, 'data-pick': id, ondragstart: e => { drag = { id, from: true }; e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', id); }, ondragend: () => { drag = null; } },
+  zone.ondrop = e => { if (!drag) return; e.preventDefault(); const id = drag.id; place(id, at(e)); dropped(); };
+  zone.append(...(draft.scenes.length ? draft.scenes.map((id, i) => el('div', { className: 'item', draggable: true, 'data-pick': id, ondragstart: e => { drag = { id, from: true }; e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', id); }, ondragend: dropped },
     el('span', { className: 'num' }, i + 1), thumb(full.scenes.find(s => s.id === id)), el('span', { className: 'grow' }, sceneName(id)),
     el('select', { className: 'pin', title: 'Colours for this scene', 'aria-label': 'Colours for ' + sceneName(id), onchange: e => { draft.pins[id] = e.target.selectedIndex ? allThemes()[e.target.selectedIndex - 1].name : ''; draft.dirty = true; redraft(); } }, el('option', { selected: !draft.pins[id] }, 'Any colours'), allThemes().map(t => el('option', { selected: draft.pins[id] === t.name }, t.name))),
     button('↑', () => place(id, i - 1), { disabled: !i, className: 'quiet', 'aria-label': 'Move up' }), button('↓', () => place(id, i + 2), { disabled: i === draft.scenes.length - 1, className: 'quiet', 'aria-label': 'Move down' }),
@@ -207,12 +218,12 @@ const pages = {
   Scenes() {
     const scenes = ofKind('scene');
     return [el('div', { className: 'split' },
-      el('section', { className: 'library' }, el('h2', {}, `Scenes (${scenes.length})`),
+      el('section', { className: 'library box' }, el('h2', {}, `Scenes (${scenes.length})`),
         el('input', { type: 'text', id: 'find', placeholder: 'Find a scene', value: filter, spellcheck: false, 'aria-label': 'Find a scene', oninput: e => { filter = e.target.value; list.replaceChildren(...rows()); } }), el('div', { id: 'tags' }), el('div', { className: 'mix', id: 'mix' }),
         list = el('div', { className: 'list', id: 'library' }, rows()), broken(scenes)),
-      el('section', {}, el('h2', {}, 'Sliders for ' + (scenes.find(s => s.id === live.scene) || { name: 'this scene' }).name), sceneParams(live.scene), el('div', { id: 'builder' }, builder()),
-        el('h2', {}, 'Add more'), el('p', {}, 'Drop a .glsl scene or transition file onto the picture window, or put it in one of these folders. Edits show up as soon as you save.'),
-        el('div', { className: 'row' }, button('Scenes folder', () => send('folder', { id: 'scenes' })), button('Transitions folder', () => send('folder', { id: 'transitions' })), button('Take screenshot', () => send('screenshot')), button('Screenshots', () => send('folder', { id: 'screenshots' })))))];
+      el('div', { className: 'side' }, boxes([el('h2', {}, 'Sliders for ' + (scenes.find(s => s.id === live.scene) || { name: 'this scene' }).name), sceneParams(live.scene)]), el('section', { id: 'builder', className: 'box' }, builder()),
+        boxes([el('h2', {}, 'Add more'), el('p', {}, 'Drop a .glsl scene or transition file onto the picture window, or put it in one of these folders. Edits show up as soon as you save.'),
+        el('div', { className: 'row' }, button('Scenes folder', () => send('folder', { id: 'scenes' })), button('Transitions folder', () => send('folder', { id: 'transitions' })), button('Take screenshot', () => send('screenshot')), button('Screenshots', () => send('folder', { id: 'screenshots' })))])))];
   },
   Playlists() {
     const p = S.playlists.find(x => x.name === S.playlist) || S.playlists[0];
@@ -300,6 +311,14 @@ const pages = {
       el('h2', {}, 'Window'), check('Full screen', O, 'fullscreen'), pick('Display', O, 'monitor', [[-1, 'The one the window is on'], ...Array.from({ length: full.monitors }, (_, i) => [i, 'Display ' + (i + 1)])]), check('Stay on top', O, 'topmost'),
       number('Start width', O, 'width', 160, 8192), number('Start height', O, 'height', 90, 8192, 'Window size used the next time Bloodmilk starts.'), pick('Graphics card', O, 'adapter', [['', 'Automatic'], ...full.adapters.map(a => [a, a])], 'Changes after a restart.')];
   },
+  UI() {
+    const U = S.ui, look = () => { paint(); draw(); };
+    return [el('h2', {}, 'Colours of this window'), pick('Mode', U, 'mode', [['system', 'Follow Windows'], ['dark', 'Dark'], ['light', 'Light']], null, look),
+      check('Match the visuals', U, 'match_colors', 'Uses the colour scheme on screen, and changes with it.', look),
+      el('h2', {}, 'When Bloodmilk starts'), check('Open the settings', U, 'show_at_start'), check('Show the hint', U, 'hint', 'The line in the picture that says how to open the settings.'),
+      el('h2', {}, 'This window'), pick('Size of everything', U, 'size', [.8, .9, 1, 1.1, 1.25, 1.5].map(v => [v, Math.round(v * 100) + '%']), null, sized),
+      check('Stay on top', U, 'on_top', 'Keeps the settings above the picture and other windows, handy in full screen.'), check('Animations', U, 'motion', 'Off also stops them for the logo and the play button.', look)];
+  },
   About() {
     const o = update.offer, m = { '': '', none: 'You have the latest version.', offline: 'GitHub could not be reached.', available: o && `Version ${o.version} is ready to install.`, downloading: 'Downloading.', staged: o && `Version ${o.version} is ready. It installs itself when you close Bloodmilk.`, failed: 'The update did not install. Nothing was changed.' }[update.state];
     return [el('h2', {}, 'Bloodmilk ' + full.version), el('p', {}, `${full.portable ? 'Portable version' : full.updatable ? 'Installed version' : 'Built from source'}, drawing on ${full.gpu}.`),
@@ -312,19 +331,20 @@ const pages = {
 
 // ---- The highlight in the left bar slides to the open section, and the page follows it ----
 let tabs = null, wasTab = '';
+const GROUPS = ['Visuals', 'On top', 'Setup'], TABS = [['Scenes', 'Playlists', 'Colours'], ['Text', 'Overlays', 'Events'], ['Audio', 'Keys', 'Performance', 'UI', 'About']];
 // Drawn as lines in a 20 by 20 box.
 const ICONS = {
   Scenes: 'M3 4H17V16H3ZM3 13 7.5 8.5 11 12 13 10 17 14M13.5 7H13.6', Playlists: 'M3 5H12M3 10H12M3 15H8M12 12.5 17 15 12 17.5Z', Keys: 'M2.5 5H17.5V15H2.5ZM6 8H6.1M10 8H10.1M14 8H14.1M6.5 12H13.5',
   Colours: 'M10 2.5C12 6 15.5 8.5 15.5 12A5.5 5.5 0 0 1 4.5 12C4.5 8.5 8 6 10 2.5ZM10 14.5A2.5 2.5 0 0 0 12.5 12', Text: 'M4 6V4H16V6M10 4V16M7.5 16H12.5', Overlays: 'M10 3 17.5 7 10 11 2.5 7ZM2.5 10.5 10 14.5 17.5 10.5M2.5 13.5 10 17.5 17.5 13.5',
-  Events: 'M3 5H17V17H3ZM3 9H17M7 3V6M13 3V6M10 11V13.5H12', Audio: 'M3 8V12M6.5 5V15M10 2.5V17.5M13.5 6V14M17 8.5V11.5', Performance: 'M3.5 15A8 8 0 1 1 16.5 15M10 11 13.5 7', About: 'M10 2.5A7.5 7.5 0 1 1 9.99 2.5ZM10 9V14M10 6H10.1',
+  UI: 'M2.5 4H17.5V16H2.5ZM2.5 7.5H17.5M7 7.5V16M5 5.7H5.1', Events: 'M3 5H17V17H3ZM3 9H17M7 3V6M13 3V6M10 11V13.5H12', Audio: 'M3 8V12M6.5 5V15M10 2.5V17.5M13.5 6V14M17 8.5V11.5', Performance: 'M3.5 15A8 8 0 1 1 16.5 15M10 11 13.5 7', About: 'M10 2.5A7.5 7.5 0 1 1 9.99 2.5ZM10 9V14M10 6H10.1',
 };
 function icon(d) {
   const make = (tag, props) => { const n = document.createElementNS('http://www.w3.org/2000/svg', tag); for (const [k, v] of Object.entries(props)) n.setAttribute(k, v); return n; };
   const s = make('svg', { viewBox: '0 0 20 20', 'aria-hidden': 'true' }); s.append(make('path', { d })); return s;
 }
-const calm = matchMedia('(prefers-reduced-motion: reduce)');
+const reduced = matchMedia('(prefers-reduced-motion: reduce)'), calm = { get matches() { return reduced.matches || !!S && !S.ui.motion; } };
 function moveHere() {
-  const all = Object.keys(pages), b = tabs[all.indexOf(tab)], here = $('here'), to = { transform: `translateY(${b.offsetTop}px)`, height: b.offsetHeight + 'px' };
+  const all = TABS.flat(), b = tabs[all.indexOf(tab)], here = $('here'), to = { transform: `translateY(${b.offsetTop}px)`, height: b.offsetHeight + 'px' };
   const from = { transform: getComputedStyle(here).transform, height: getComputedStyle(here).height }; // wherever it is now, even halfway
   if (wasTab === tab) { if (!here.getAnimations().length) Object.assign(here.style, to); return; }
   here.getAnimations().forEach(a => a.cancel());
@@ -427,18 +447,56 @@ function drip(now) {
 
 function draw() {
   if (!full) return;
+  late = !!drag; if (late) return;
   const page = $('page'), at = page.scrollTop, libraryAt = $('library') ? $('library').scrollTop : 0, id = document.activeElement && document.activeElement.id;
   serial = 0;
-  page.replaceChildren(...pages[tab]().flat(9).filter(Boolean));
+  page.replaceChildren(...(tab === 'Scenes' ? pages[tab]() : boxes(pages[tab]())));
   if ($('tags')) refind();
   page.scrollTop = at;
   if ($('library')) $('library').scrollTop = libraryAt;
   if (id && $(id)) $(id).focus();
-  if (!tabs) { tabs = Object.keys(pages).map(t => el('button', { type: 'button', role: 'tab', title: t, 'aria-label': t, onclick: () => { tab = t; capture = ''; draw(); } }, icon(ICONS[t]), el('span', {}, t))); $('tabs').append(...tabs); }
-  Object.keys(pages).forEach((t, i) => { tabs[i].setAttribute('aria-selected', t === tab); if (t === 'About') tabs[i].lastChild.textContent = ['available', 'staged'].includes(update.state) ? 'About (update)' : t; });
+  if (!tabs) { tabs = TABS.flat().map(t => el('button', { type: 'button', role: 'tab', title: t, 'aria-label': t, onclick: () => { tab = t; capture = ''; draw(); } }, icon(ICONS[t]), el('span', {}, t))); TABS.forEach((g, i) => $('tabs').append(el('b', {}, GROUPS[i]), ...g.map(t => tabs[TABS.flat().indexOf(t)]))); }
+  TABS.flat().forEach((t, i) => { tabs[i].setAttribute('aria-selected', t === tab); if (t === 'About') tabs[i].lastChild.textContent = ['available', 'staged'].includes(update.state) ? 'About (update)' : t; });
   moveHere();
   showAuto();
 }
+// ---- The window's own colours: dark, light, or made from the scheme on screen ----
+const OWN = {
+  dark: { bg: '#140b0e', panel: '#20131a', raise: '#2d1b24', line: '#45303a', text: '#fbeee8', soft: '#c5aeb2', red: '#e02748', hot: '#ff6b5e', on: '#ffffff', milk: '#fff4e6' },
+  light: { bg: '#f1e4e1', panel: '#fffaf8', raise: '#f6e6e3', line: '#d9bebb', text: '#2a0f16', soft: '#70505a', red: '#cf1d3f', hot: '#b80f2e', on: '#ffffff', milk: '#5a3540' },
+};
+const parts = c => [1, 3, 5].map(i => parseInt(c.slice(i, i + 2), 16));
+const mix = (a, b, t) => '#' + parts(a).map((v, i) => Math.round(v + (parts(b)[i] - v) * t).toString(16).padStart(2, '0')).join('');
+const light = c => parts(c).map(v => (v /= 255) <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4).reduce((n, v, i) => n + v * [.2126, .7152, .0722][i], 0);
+const contrast = (a, b) => { const x = light(a), y = light(b); return (Math.max(x, y) + .05) / (Math.min(x, y) + .05); };
+const vivid = c => { const p = parts(c); return Math.max(...p) - Math.min(...p); };
+function matched(colors, dark) {
+  const [first, second] = [...colors].sort((a, b) => vivid(b) - vivid(a)), to = dark ? '#ffffff' : '#000000';
+  const from = (base, t) => mix(base, first, t);
+  const c = dark ? { bg: from('#0d0d0f', .06), panel: from('#17171a', .09), raise: from('#232327', .14), line: from('#3b3b41', .22), text: from('#fafafa', .05), soft: from('#bcbcc2', .12) }
+    : { bg: from('#e9e9ed', .12), panel: from('#ffffff', .03), raise: from('#f3f3f6', .12), line: from('#c6c6cc', .22), text: from('#141416', .12), soft: from('#55555c', .12) };
+  const clear = (x, least) => { for (let i = 0; i < 20 && contrast(x, c.raise) < least; i++) x = mix(x, to, .1); return x; };
+  c.red = clear(first, 3); c.hot = clear(second, 3.5); c.milk = c.text;
+  c.on = contrast(c.red, '#ffffff') > contrast(c.red, '#101012') ? '#ffffff' : '#101012';
+  return c;
+}
+const system = matchMedia('(prefers-color-scheme: dark)');
+let painted = '';
+function paint() {
+  if (!S) return;
+  const dark = S.ui.mode === 'dark' || S.ui.mode === 'system' && system.matches, colors = S.ui.match_colors && live.colors && live.colors.every(c => /^#[0-9a-f]{6}$/i.test(c)) ? live.colors : null;
+  document.body.classList.toggle('still', calm.matches);
+  const key = dark + '|' + (colors || ''); if (key === painted) return;
+  const c = colors ? matched(colors, dark) : OWN[dark ? 'dark' : 'light'], root = document.documentElement;
+  if (!painted) { root.style.transition = 'none'; setTimeout(() => { root.style.transition = ''; }, 100); } // no fade when it opens
+  painted = key;
+  for (const [k, v] of Object.entries(c)) root.style.setProperty('--' + k, v);
+  root.style.colorScheme = dark ? 'dark' : 'light';
+  document.body.classList.toggle('light', !dark);
+  send('frame', { index: dark ? 1 : 0, id: c.panel.slice(1) + ' ' + c.bg.slice(1) });
+}
+system.addEventListener('change', paint);
+
 // ---- Play and pause. Blood and milk splash out on play and are drawn back in on pause ----
 let going = null;
 function showAuto() {
@@ -462,12 +520,12 @@ function toast(t) { $('toast').textContent = t; $('toast').classList.add('show')
 const span = s => s >= 86400 ? (s < 172800 ? '1 day' : Math.floor(s / 86400) + ' days') : s >= 3600 ? Math.floor(s / 3600) + ' h ' + Math.floor(s % 3600 / 60) + ' min' : s >= 60 ? Math.floor(s / 60) + ' min' : s + ' s';
 
 function receive(m) {
-  if (m.t === 'full') { full = m; S = m.settings; if (draft && !draft.dirty) draft = null; draw(); }
+  if (m.t === 'full') { full = m; S = m.settings; paint(); if (draft && !draft.dirty) draft = null; draw(); }
   if (m.t === 'note') toast(m.text);
   if (m.t === 'update') { update = m; draw(); }
   if (m.t === 'live' && full) {
     const moved = m.scene !== live.scene;
-    live = m;
+    live = m; paint();
     const s = full.scenes.find(x => x.id === m.scene);
     $('scene').textContent = s ? s.name : '';
     $('left').textContent = m.left < 0 ? 'paused' : `next in ${Math.ceil(m.left)} s`;
@@ -480,7 +538,7 @@ function receive(m) {
 }
 for (const b of document.querySelectorAll('[data-cmd]')) b.onclick = () => send(b.dataset.cmd);
 for (const b of document.querySelectorAll('[data-window]')) b.onclick = () => send('window', { id: b.dataset.window });
-const sized = () => { /* the outer size is late here */ const big = innerWidth >= screen.availWidth && innerHeight >= screen.availHeight - 1; document.body.classList.toggle('big', big); $('maximize').setAttribute('aria-label', big ? 'Restore' : 'Maximize'); if (tabs) moveHere(); };
+const sized = () => { /* the outer size is late here */ const k = S ? S.ui.size : 1, big = innerWidth * k >= screen.availWidth - 2 && innerHeight * k >= screen.availHeight - 3; document.body.classList.toggle('big', big); $('maximize').setAttribute('aria-label', big ? 'Restore' : 'Maximize'); if (tabs) moveHere(); };
 let settle; addEventListener('resize', () => { sized(); clearTimeout(settle); settle = setTimeout(sized, 250); }); sized();
 $('brand').onclick = pour;
 $('auto').onclick = () => { if (!S) return; S.auto = !S.auto; showAuto(); changed(); };

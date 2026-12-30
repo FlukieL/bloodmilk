@@ -54,6 +54,8 @@ pub struct Live {
     pub scene: str
     /// The colour scheme in use, which a playlist or an event may have changed.
     pub theme: str
+    /// Its five colours. An invented scheme is not in any list.
+    pub colors: Vec<str>
     pub left: f32
     pub main: Vec<f32>
     pub layer: Vec<f32>

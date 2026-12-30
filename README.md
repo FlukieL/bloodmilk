@@ -55,6 +55,8 @@ Change any of them under **Keys** in the controls.
 
 **Tags:** every scene has tags such as calm, retro or trippy. Pick some above the scene list and press **Play these** for a playlist that follows them. Scenes you add later join it by themselves when they have one of its tags.
 
+**UI:** the settings window can be dark, light or follow Windows, take its colours from the visuals, open at startup, stay on top, and be made larger or smaller.
+
 **Colours:** each playlist can keep one colour scheme, go through several, pick at random, or make up new colours, with every scene or on a timer. Beside a scene in the playlist you can also choose the scheme it always uses.
 
 **Text:** under **Text**, set **Shape** to follow the scene, and the words bend around what is on screen, such as the edge of the record or the sun. A circle and a moving wave work in every scene. Straight text can run as a marquee: pick a direction under **Marquee**, then its speed, and whether it repeats without a break. A marquee also loops along a shape, at full size however long the text is. Click the font to search every font installed on the PC, each shown in its own letters.

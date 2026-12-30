@@ -162,6 +162,9 @@ pub fn App.apply(mut a: App, move next: bloodmilk.config.Settings, first: bool) 
         }
     }
     if next.look.theme != a.set.look.theme { a.tint = .None }
+    if first || next.ui.size != a.set.ui.size || next.ui.on_top != a.set.ui.on_top {
+        bloodmilk.native.Host.panel_view((next.ui.size * 100.0 + 0.5).to_i32(), flag(next.ui.on_top))
+    }
     let list = next.current_playlist()
     let switched = !first && list.name != a.set.current_playlist().name
     a.set = move next
@@ -261,6 +264,11 @@ pub fn App.theme_name(a: App) -> str {
     if a.tint is .Some(t) { t.name.clone() } else { a.set.look.theme.clone() }
 }
 
+/// The colour scheme on screen, an event's included.
+pub fn App.scheme(a: App) -> bloodmilk.theme.Theme {
+    if !a.event_theme.is_empty() { a.set.theme_named(a.event_theme) } else if a.tint is .Some(t) { t.clone() } else { a.set.theme_named(a.set.look.theme) }
+}
+
 pub fn App.showing(a: App) -> str {
     if a.cast.is_empty() { "" } else { a.cast[a.cast.len() - 1].id.clone() }
 }
@@ -326,7 +334,7 @@ pub fn App.send_live(a: App) needs { bloodmilk.native.Audio, bloodmilk.native.Gp
     let left = if a.set.auto { std.f32.max(a.set.current_playlist().seconds - a.played, 0.0) } else { -1.0 }
     bloodmilk.native.Host.send(std.json.encode(bloodmilk.panel.Live {
         fps: a.fps, gpu_ms: bloodmilk.native.Gpu.ms(), width: a.stage.w, height: a.stage.h, scale: a.scale,
-        scene: a.showing(), theme: if a.event_theme.is_empty() { a.theme_name() } else { a.event_theme.clone() }, left, main, layer: side,
+        scene: a.showing(), theme: if a.event_theme.is_empty() { a.theme_name() } else { a.event_theme.clone() }, colors: a.scheme().colors.clone(), left, main, layer: side,
         main_state: bloodmilk.native.Audio.state(0), layer_state: bloodmilk.native.Audio.state(1), loud: a.side.loud, layer_shown: a.layer_shown,
         beat: a.main.beat, bpm: a.main.bpm, event: a.event_name.clone(), upcoming: a.upcoming.clone(), upcoming_in: a.upcoming_in,
     }))
@@ -447,7 +455,7 @@ pub fn App.draw(mut a: App, w: i32, h: i32, dt: f32) needs { bloodmilk.native.Gp
     a.stage.upload_audio(a.main, a.side)
 
     a.color(dt)
-    let theme = if !a.event_theme.is_empty() { a.set.theme_named(a.event_theme) } else if a.tint is .Some(t) { t.clone() } else { a.set.theme_named(a.set.look.theme) }
+    let theme = a.scheme()
     let want = bloodmilk.theme.flat(theme)
     for i in 0..20 {
         a.palette[i] = bloodmilk.analysis.ease(a.palette[i], want[i], 2.5, dt)
@@ -817,6 +825,14 @@ pub fn App.command(mut a: App, json: str) needs { std.sys.Fs, bloodmilk.native.A
         "check_update" => { a.check_update() }
         "install_update" => { a.install_update() }
         "window" => { bloodmilk.native.Host.panel_window(match c.id { "close" => 0, "minimize" => 1, _ => 2 }) }
+        "frame" => { // "RRGGBB RRGGBB", the title bar and the page
+            let parts = c.id.split(" ")
+            if parts.len() == 2 {
+                let bar = (std.num.parse_u64_radix(parts[0], 16) catch { _ => 0 }) & 0xffffff
+                let back = (std.num.parse_u64_radix(parts[1], 16) catch { _ => 0 }) & 0xffffff
+                bloodmilk.native.Host.panel_frame(flag(c.index == 1), bar.to_i32(), back.to_i32())
+            }
+        }
         "panel_closed" => { a.panel = false }
         _ => {}
     }

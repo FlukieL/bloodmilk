@@ -15,8 +15,8 @@ const cache = join(root, 'build/check-data/cache'); if (existsSync(cache)) cpSyn
 writeFileSync(join(data, 'settings.json'), JSON.stringify({ updates: { check: false }, auto: false, events: [] }));
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const port = 9333;
-const start = () => spawn(join(process.env.BLOODMILK_APP || join(root, 'build/app'), 'Bloodmilk.exe'), ['--data', data, '--scene', 'plasma_veins', '--panel', '--demo'], { env: { ...process.env, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${port}` }, stdio: 'inherit' });
-const app = start();
+const start = (...more) => spawn(join(process.env.BLOODMILK_APP || join(root, 'build/app'), 'Bloodmilk.exe'), ['--data', data, '--scene', 'plasma_veins', '--demo', ...more], { env: { ...process.env, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${port}` }, stdio: 'inherit' });
+const app = start('--panel');
 let exited = null; app.on('exit', c => exited = c);
 
 let failed = 0;
@@ -91,8 +91,12 @@ try {
   const middle = q => js(`(() => { const n = document.querySelector(${JSON.stringify(q)}); n.scrollIntoView({ block: 'nearest' }); const r = n.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2, h: r.height }; })()`);
   const mouse = (type, p) => cdp('Input.dispatchMouseEvent', { type, x: p.x, y: p.y, button: 'left', buttons: type === 'mouseReleased' ? 0 : 1, clickCount: 1 });
   const dragTo = async (from, to, dy = 0) => {
-    dragged = null; const a = await middle(from); await mouse('mousePressed', a); await mouse('mouseMoved', { x: a.x + 6, y: a.y + 6 }); await mouse('mouseMoved', { x: a.x + 20, y: a.y + 12 });
-    if (!await until(() => dragged, 2000)) throw new Error('no drag started from ' + from);
+    dragged = null;
+    for (let go = 1; !dragged; go++) { // the real mouse over the window can end a pretend one
+      if (go > 3) throw new Error('no drag started from ' + from);
+      const a = await middle(from); await mouse('mousePressed', a); await mouse('mouseMoved', { x: a.x + 6, y: a.y + 6 }); await mouse('mouseMoved', { x: a.x + 20, y: a.y + 12 });
+      if (!await until(() => dragged, 2000)) { console.log('note  drag ' + go + ' did not start from ' + from); await mouse('mouseReleased', a); await sleep(500); }
+    }
     const b = await middle(to), at = { x: b.x, y: b.y + dy * b.h, data: dragged, modifiers: 0 };
     for (const type of ['dragEnter', 'dragOver', 'drop']) await cdp('Input.dispatchDragEvent', { type, ...at });
     await mouse('mouseReleased', b); await sleep(100);
@@ -103,6 +107,7 @@ try {
   ok('scenes drag into the playlist', await picked() === 'aurora_curtain,glass_cells,vinyl_groove', await picked());
   await dragTo('[data-pick=vinyl_groove] .grow', '[data-pick=aurora_curtain]', -.4);
   ok('dragging changes the order', await picked() === 'vinyl_groove,aurora_curtain,glass_cells', await picked()); await picture('panel-playlist');
+  await js(`drag = { id: 'x' }; window.keep = document.querySelector('#library .item'); draw()`); ok('a redraw waits for the drag to end', await js(`keep.isConnected`) && await js(`dropped(); !keep.isConnected && !drag`));
   await cdp('Input.setInterceptDrags', { enabled: false });
   await js(`(() => { const f = document.getElementById('draft-name'); f.value = 'Late night'; f.dispatchEvent(new Event('input')); document.getElementById('draft-save').click(); })()`);
   ok('the playlist is saved', await until(() => { const s = saved(); return s.playlist === 'Late night' && s.playlists.find(p => p.name === 'Late night').scenes.join() === 'vinyl_groove,aurora_curtain,glass_cells'; }));
@@ -122,6 +127,23 @@ try {
   const was = await js('live.scene'); await press('P'); ok('the new key works', await until(() => js(`live.scene !== '${was}'`)));
   await js(`S.keys = []; again()`);
   ok('the frame rate follows the display', await js(`S.perf.fps === -1 && full.refresh > 20`), await js('full.refresh + " Hz, driver limit " + full.driver_limit'));
+  // The settings window's own look.
+  const paint = () => js(`(() => { const s = getComputedStyle(document.body); return s.backgroundColor + ' ' + s.color; })()`), mode = async m => { await js(`S.ui.mode = '${m}'; again(); paint()`); await sleep(1000); return paint(); };
+  ok('every heading has its own box', await js(`TABS.flat().every(t => { tab = t; draw(); return [...document.querySelectorAll('#page h2')].every(h => h.parentNode.classList.contains('box') && h === h.parentNode.firstChild); }) && TABS.flat().sort().join() === Object.keys(pages).sort().join()`));
+  await js(`tab = 'UI'; draw()`); ok('the window follows Windows at first', await js(`S.ui.mode === 'system' && !S.ui.match_colors && !S.ui.show_at_start && S.ui.hint`));
+  await cdp('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: 'light' }] }); await sleep(1000); const day = await paint();
+  await cdp('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: 'dark' }] }); await sleep(1000); const night = await paint(); await cdp('Emulation.setEmulatedMedia', { features: [] });
+  ok('light and dark follow Windows', day.startsWith('rgb(241') && night.startsWith('rgb(20,'), day + ' / ' + night);
+  ok('light can be fixed', await mode('light') === day); await picture('panel-light-ui'); for (const t of ['Scenes', 'Playlists', 'Colours', 'Performance']) { await js(`tab = '${t}'; draw()`); await sleep(300); await picture('panel-light-' + t); }
+  ok('dark can be fixed', await mode('dark') === night);
+  const reads = `[...full.themes].every(t => [true, false].every(d => { const c = matched(t.colors, d); return contrast(c.text, c.panel) > 7 && contrast(c.text, c.raise) > 7 && contrast(c.soft, c.raise) > 4.5 && contrast(c.red, c.raise) >= 3 && contrast(c.on, c.red) > 4 && contrast(c.hot, c.raise) >= 3; }))`;
+  ok('matched colours stay readable in every scheme', await js(reads), await js(`full.themes.flatMap(t => [true, false].map(d => { const c = matched(t.colors, d); return t.name + ' ' + [contrast(c.text, c.raise), contrast(c.soft, c.raise), contrast(c.red, c.raise), contrast(c.on, c.red)].map(x => x.toFixed(1)).join('/'); })).join('; ')`));
+  ok('the light and dark sets are readable', await js(`Object.values(OWN).every(c => contrast(c.text, c.raise) > 7 && contrast(c.soft, c.raise) > 4.5 && contrast(c.soft, c.bg) > 4.5 && contrast(c.on, c.red) > 4)`));
+  const wasTheme = await js('S.look.theme'), wasList = await js('playingList().colors'); await js(`S.ui.match_colors = true; playingList().colors = 'keep'; S.look.theme = 'Synthwave'; again()`); await until(() => js(`live.theme === 'Synthwave'`)); await sleep(1200); const synth = await paint(); await js(`tab = 'Playlists'; draw()`); await picture('panel-match-synthwave');
+  await js(`S.look.theme = 'Forest'; again()`); await until(() => js(`live.theme === 'Forest'`)); await sleep(1200); ok('the window can match the visuals', synth !== night && await paint() !== synth, synth + ' / ' + await paint()); await js(`tab = 'Scenes'; draw()`); await picture('panel-match-forest'); await mode('light'); await picture('panel-match-forest-light');
+  await js(`S.ui.match_colors = false; S.ui.motion = false; S.look.theme = '${wasTheme}'; playingList().colors = '${wasList}'; again(); paint()`); ok('animations can be switched off', await js(`calm.matches && document.body.classList.contains('still')`));
+  const wide = await js('innerWidth'); await js(`S.ui.motion = true; S.ui.mode = 'system'; S.ui.size = 1.25; again()`); ok('everything can be made larger', await until(() => js(`Math.abs(innerWidth * 1.25 - ${wide}) < 3`)), await js('innerWidth') + ' from ' + wide); await js(`tab = 'UI'; draw()`); await sleep(300); await picture('panel-large');
+  await js(`S.ui.size = 1; again()`); ok('and normal again', await until(() => js(`innerWidth === ${wide}`)));
   await js(`tab = 'About'; draw()`); ok('About links to GitHub', await js(`document.getElementById('website').textContent`) === 'github.com/FlukieL/bloodmilk');
 
   await js(`tab = 'Colours'; draw(); [...document.querySelectorAll('.themes button')].find(b => b.textContent !== 'Bloodmilk').click()`);
@@ -226,10 +248,13 @@ app.kill();
 
 // The controls open where they were last time.
 try {
-  await sleep(1500); const file = join(data, 'settings.json'), set = JSON.parse(readFileSync(file, 'utf8')); set.controls = { ...set.controls, x: set.controls.x - 60, y: set.controls.y + 25, width: set.controls.width - 90, height: set.controls.height - 40 }; writeFileSync(file, JSON.stringify(set));
+  await sleep(1500); const file = join(data, 'settings.json'), set = JSON.parse(readFileSync(file, 'utf8')); set.controls = { ...set.controls, x: set.controls.x - 60, y: set.controls.y + 25, width: set.controls.width - 90, height: set.controls.height - 40 }; set.ui = { ...set.ui, show_at_start: true, size: 1.25 }; writeFileSync(file, JSON.stringify(set));
   const second = start(); const t = await until(async () => (await (await fetch(`http://127.0.0.1:${port}/json`)).json()).find(t => t.url.includes('panel.bloodmilk.example')), 60000);
   await until(() => new Promise((yes, no) => { const w = new WebSocket(t.webSocketDebuggerUrl); w.onopen = () => { w.close(); yes(true); }; w.onerror = no; })); await sleep(1500);
   const now = JSON.parse(readFileSync(file, 'utf8')).controls; ok('the controls open where they were', ['x', 'y', 'width', 'height'].every(k => now[k] === set.controls[k]), JSON.stringify(now));
+  ok('the settings open at startup when asked', !!t);
+  const w2 = new WebSocket(t.webSocketDebuggerUrl); await new Promise(r => w2.onopen = r); const size = await new Promise(r => { w2.onmessage = e => r(JSON.parse(e.data).result.result.value); w2.send(JSON.stringify({ id: 1, method: 'Runtime.evaluate', params: { expression: 'innerWidth * devicePixelRatio + " " + devicePixelRatio' } })); }); w2.close();
+  ok('at the chosen size', +size.split(' ')[1] > 1.2, size);
   second.kill(); await sleep(3000); // its browser lets go of the folder a little later
 } catch (e) { ok('second start', false, e.stack); }
 console.log(failed ? `${failed} failed` : 'all passed');

@@ -191,6 +191,22 @@ pub struct Updates {
     pub repo: str = "FlukieL/bloodmilk"
 }
 
+/// The settings window itself.
+@derive(std.Json, Eq)
+pub struct Ui {
+    /// system, dark or light
+    pub mode: str = "system"
+    /// Take the window's colours from the scheme the visuals use.
+    pub match_colors: bool = false
+    pub show_at_start: bool = false
+    /// The line about opening the settings, at each start.
+    pub hint: bool = true
+    pub on_top: bool = false
+    pub motion: bool = true
+    /// Size of everything in the window.
+    pub size: f32 = 1.0
+}
+
 /// Where the controls were, in screen pixels. Width 0 = never moved.
 @derive(std.Json, Eq)
 pub struct Place { pub x: i32 = 0, pub y: i32 = 0, pub width: i32 = 0, pub height: i32 = 0, pub maximized: bool = false }
@@ -213,6 +229,7 @@ pub struct Settings {
     pub events: Vec<Event> = starter_events()
     pub updates: Updates = Updates {}
     pub controls: Place = Place {}
+    pub ui: Ui = Ui {}
     /// Only keys the user changed. src/keys.blood has the rest.
     pub keys: Vec<bloodmilk.keys.Bind> = []
 }
@@ -243,6 +260,8 @@ pub fn Settings.tidy(mut s: Settings) {
         s.controls.x = clamp_i(s.controls.x, -100000, 100000)
         s.controls.y = clamp_i(s.controls.y, -100000, 100000)
     }
+    if s.ui.mode != "dark" && s.ui.mode != "light" { s.ui.mode = "system" }
+    s.ui.size = fix(s.ui.size, 0.75, 1.5)
     s.perf.scale = fix(s.perf.scale, 0.25, 2.0)
     s.perf.trail_scale = fix(s.perf.trail_scale, 0.25, 1.0)
     s.perf.sharpen = fix(s.perf.sharpen, 0.0, 1.0)

@@ -93,13 +93,13 @@ fn run(args: bloodmilk.app.Args) -> u8 needs { std.sys.Fs, std.sys.Clock, std.sy
         a.go(args.scene, true)
         a.set.auto = false
     }
-    if !args.shot.is_empty() { a.deaf = true } else if args.tour.is_empty() { a.welcome() }
+    if !args.shot.is_empty() { a.deaf = true } else if args.tour.is_empty() && a.set.ui.hint { a.welcome() }
     if !args.transition.is_empty() { a.set.transition.modes = [args.transition.clone()] }
     for i in 0..a.set.events.len() { if a.set.events[i].name == args.event { a.start_event(i.to_i64()) } }
     let c = a.set.controls.clone()
     if c.width > 0 { bloodmilk.native.Host.panel_place(c.x, c.y, c.width, c.height, if c.maximized { 1 } else { 0 }) }
     // The first start opens the controls, so nobody has to guess the key.
-    if args.panel || (text.is_empty() && args.shot.is_empty() && args.tour.is_empty()) { a.show_panel(true) }
+    if args.panel || ((text.is_empty() || a.set.ui.show_at_start) && args.shot.is_empty() && args.tour.is_empty()) { a.show_panel(true) }
     if args.shot.is_empty() && args.tour.is_empty() && (a.set.updates.check || a.set.updates.auto) { a.check_update() }
     if !args.tour.is_empty() {
         let _ = try std.sys.Fs.make_dir_all(args.tour)

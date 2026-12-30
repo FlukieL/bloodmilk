@@ -26,4 +26,5 @@ Blood is new and its compiler is pinned at 0.0.28. Do not guess syntax or librar
 - File names of scenes and transitions are their ids and are saved in people's playlists. Do not rename them.
 - Colours in scenes come from `pal()`, so colour schemes work everywhere.
 - Panel text from files goes in as text, never as HTML.
+- Panel pages are flat lists: `boxes()` starts a box at each `h2`. Colours come from the variables in `style.css`, which `paint()` in `panel.js` sets for light, dark and matched windows, so never write a fixed colour for text or backgrounds.
 - Never use an update download whose SHA-256 has not been checked.

@@ -22,7 +22,7 @@ using Microsoft::WRL::ComPtr;
 
 namespace {
 constexpr UINT WM_BM_FULL = WM_APP + 1, WM_BM_TOP = WM_APP + 2, WM_BM_PANEL = WM_APP + 3, WM_BM_SEND = WM_APP + 4, WM_BM_STOP = WM_APP + 5,
-    WM_BM_PLACE = WM_APP + 6, WM_BM_WINDOW = WM_APP + 7;
+    WM_BM_PLACE = WM_APP + 6, WM_BM_WINDOW = WM_APP + 7, WM_BM_VIEW = WM_APP + 8, WM_BM_FRAME = WM_APP + 9;
 
 std::mutex g_lock;
 std::deque<std::string> g_events, g_sends;
@@ -95,6 +95,8 @@ const char *key_name(WPARAM vk, char *buf) {
 }
 
 constexpr COLORREF DARK = RGB(0x14, 0x0b, 0x0e), BAR = RGB(0x20, 0x13, 0x1a); // --bg and --panel in style.css
+COLORREF g_bar = BAR, g_back = DARK; // what the panel asked for since
+int g_zoom = 100;
 
 // What the picture window shows until the first frame. Without it Windows shows white.
 void paint_loading(HWND h, HDC dc) {
@@ -170,14 +172,19 @@ void fit_panel() {
     g_ctl->put_Bounds(r);
 }
 
+void back_color() { // shows until the page has drawn, white otherwise
+    ComPtr<ICoreWebView2Controller2> c2;
+    if (g_ctl && SUCCEEDED(g_ctl.As(&c2))) c2->put_DefaultBackgroundColor({255, GetRValue(g_back), GetGValue(g_back), GetBValue(g_back)});
+}
+
 void open_panel_view() {
     bm::webview_environment([](ICoreWebView2Environment *env) {
         if (!env) { bm::post_event('B', "The control panel needs the Microsoft Edge WebView2 runtime."); return; }
         env->CreateCoreWebView2Controller(g_panel, Callback<ICoreWebView2CreateCoreWebView2ControllerCompletedHandler>([](HRESULT hr, ICoreWebView2Controller *c) -> HRESULT {
             if (FAILED(hr) || !c) { bm::post_event('B', "The control panel could not start."); return S_OK; }
             g_ctl = c;
-            ComPtr<ICoreWebView2Controller2> c2; // white until the page loads, otherwise
-            if (SUCCEEDED(g_ctl.As(&c2))) c2->put_DefaultBackgroundColor({255, GetRValue(DARK), GetGValue(DARK), GetBValue(DARK)});
+            back_color();
+            c->put_ZoomFactor(g_zoom / 100.0);
             c->get_CoreWebView2(&g_web);
             ComPtr<ICoreWebView2Settings> s;
             g_web->get_Settings(&s);
@@ -243,6 +250,13 @@ void place_panel(RECT want, bool max) {
 LRESULT CALLBACK panel_proc(HWND h, UINT m, WPARAM w, LPARAM l) {
     if (m == WM_CLOSE) { report_place(); g_panel_wanted = false; ShowWindow(h, SW_HIDE); if (g_ctl) g_ctl->put_IsVisible(FALSE); bm::post_event('P', "{\"cmd\":\"panel_closed\"}"); return 0; }
     if (m == WM_SIZE) fit_panel();
+    if (m == WM_ERASEBKGND) {
+        RECT r; GetClientRect(h, &r);
+        HBRUSH b = CreateSolidBrush(g_bar);
+        FillRect((HDC)w, &r, b);
+        DeleteObject(b);
+        return 1;
+    }
     if (m == WM_MOVE && g_ctl) g_ctl->NotifyParentWindowPositionChanged();
     if (m == WM_WINDOWPOSCHANGED && !g_placing) SetTimer(h, 1, 400, nullptr); // once it rests
     if (m == WM_TIMER) { KillTimer(h, 1); report_place(); return 0; }
@@ -284,6 +298,18 @@ LRESULT CALLBACK hidden_proc(HWND h, UINT m, WPARAM w, LPARAM l) {
             return 0;
         case WM_BM_PLACE: place_panel(g_place_want, g_place_max); return 0;
         case WM_BM_WINDOW: SendMessageW(g_panel, WM_SYSCOMMAND, w == 0 ? SC_CLOSE : w == 1 ? SC_MINIMIZE : IsZoomed(g_panel) ? SC_RESTORE : SC_MAXIMIZE, 0); return 0;
+        case WM_BM_VIEW:
+            g_zoom = (int)w;
+            if (g_ctl) g_ctl->put_ZoomFactor(g_zoom / 100.0);
+            SetWindowPos(g_panel, l ? HWND_TOPMOST : HWND_NOTOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+            return 0;
+        case WM_BM_FRAME: {
+            const BOOL dark = w != 0;
+            DwmSetWindowAttribute(g_panel, 20, &dark, sizeof dark);
+            back_color();
+            RedrawWindow(g_panel, nullptr, nullptr, RDW_INVALIDATE | RDW_ERASE | RDW_NOCHILDREN);
+            return 0;
+        }
         case WM_BM_SEND: {
             std::deque<std::string> out;
             { std::lock_guard<std::mutex> g(g_lock); out.swap(g_sends); }
@@ -396,6 +422,12 @@ void bm_panel_show(int32_t on) { PostMessageW(g_hidden, WM_BM_PANEL, on, 0); }
 void bm_panel_place(int32_t x, int32_t y, int32_t w, int32_t h, int32_t maximized) {
     g_place_want = {x, y, x + w, y + h}; g_place_max = maximized != 0;
     SendMessageW(g_hidden, WM_BM_PLACE, 0, 0);
+}
+void bm_panel_view(int32_t percent, int32_t topmost) { PostMessageW(g_hidden, WM_BM_VIEW, percent, topmost); }
+void bm_panel_frame(int32_t dark, int32_t bar, int32_t back) {
+    auto ref = [](int32_t c) { return RGB(c >> 16 & 255, c >> 8 & 255, c & 255); };
+    g_bar = ref(bar); g_back = ref(back);
+    PostMessageW(g_hidden, WM_BM_FRAME, dark, 0);
 }
 void bm_panel_window(int32_t action) { PostMessageW(g_hidden, WM_BM_WINDOW, action, 0); }
 void bm_panel_send(const uint8_t *json, size_t len) {

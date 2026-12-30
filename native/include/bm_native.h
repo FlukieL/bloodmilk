@@ -71,6 +71,8 @@ void bm_panel_show(int32_t on);
 // Moves come back from bm_host_poll as 'W' and "x y width height maximized".
 void bm_panel_place(int32_t x, int32_t y, int32_t w, int32_t h, int32_t maximized);
 void bm_panel_window(int32_t action); // 0 close, 1 minimize, 2 maximize or restore
+void bm_panel_view(int32_t percent, int32_t topmost); // size of everything in it, and staying on top
+void bm_panel_frame(int32_t dark, int32_t bar, int32_t back); // 0xRRGGBB, for the parts Windows draws
 void bm_panel_send(const uint8_t *json, size_t len);
 
 // ---- Browser overlays (browser_webview2.cpp) -------------------------------
