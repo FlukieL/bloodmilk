@@ -40,6 +40,10 @@ settings.json <-> config.blood <-> app.blood -> gfx.blood -> gpu_vulkan.cpp -> w
 
 A scene with a `path` function also fills a 128-point texture with the curve for text. `text.frag` finds the nearest point on it for each pixel and bends the text there. During a transition it blends the two scenes' curves.
 
+A marquee moves the text sprite in `Stage.scroll`, with the positions from `marquee` in `show.blood`. Only the part on screen is drawn, so its length has no limit.
+
+Pipelines are made by a few worker threads (`make_pipe` in `gpu_vulkan.cpp`), so the first frame waits only for the ones it uses. Until then the picture window paints itself dark. `build.ps1` and `package.ps1` compile the shaders into `cache` beside the program.
+
 Every draw is one triangle covering the target, with one uniform block and up to eight textures.
 
 ## Threads

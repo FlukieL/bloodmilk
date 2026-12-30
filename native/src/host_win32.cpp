@@ -29,6 +29,7 @@ std::wstring g_data, g_ui, g_title;
 std::thread g_thread;
 std::atomic<bool> g_stop{false};
 std::atomic<int> g_hz{60};
+std::atomic<bool> g_picture{false}; // the first frame is on screen
 HWND g_win, g_panel, g_hidden;
 bool g_full, g_top, g_panel_wanted;
 WINDOWPLACEMENT g_place{sizeof(WINDOWPLACEMENT)};
@@ -88,10 +89,33 @@ const char *key_name(WPARAM vk, char *buf) {
     return nullptr;
 }
 
+constexpr COLORREF DARK = RGB(0x14, 0x0b, 0x0e); // --bg in style.css
+
+// What the picture window shows until the first frame. Without it Windows shows white.
+void paint_loading(HWND h, HDC dc) {
+    RECT r; GetClientRect(h, &r);
+    HBRUSH b = CreateSolidBrush(DARK);
+    FillRect(dc, &r, b);
+    DeleteObject(b);
+    HFONT f = CreateFontW(-MulDiv(22, GetDpiForWindow(h), 96), 0, 0, 0, FW_SEMIBOLD, 0, 0, 0, DEFAULT_CHARSET, 0, 0, CLEARTYPE_QUALITY, 0, L"Segoe UI");
+    HGDIOBJ old = SelectObject(dc, f);
+    SetBkMode(dc, TRANSPARENT); SetTextColor(dc, RGB(0xc5, 0xae, 0xb2));
+    DrawTextW(dc, g_title.c_str(), -1, &r, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+    SelectObject(dc, old);
+    DeleteObject(f);
+}
+
 LRESULT CALLBACK main_proc(HWND h, UINT m, WPARAM w, LPARAM l) {
     switch (m) {
         case WM_CLOSE: bm::post_event('Q', ""); return 0;
         case WM_ERASEBKGND: return 1;
+        case WM_PAINT: {
+            PAINTSTRUCT ps;
+            HDC dc = BeginPaint(h, &ps);
+            if (!g_picture) paint_loading(h, dc);
+            EndPaint(h, &ps);
+            return 0;
+        }
         case WM_KEYDOWN: case WM_SYSKEYDOWN: {
             if (m == WM_SYSKEYDOWN && w == VK_F4) break;
             char b[8];
@@ -137,6 +161,8 @@ void open_panel_view() {
         env->CreateCoreWebView2Controller(g_panel, Callback<ICoreWebView2CreateCoreWebView2ControllerCompletedHandler>([](HRESULT hr, ICoreWebView2Controller *c) -> HRESULT {
             if (FAILED(hr) || !c) { bm::post_event('B', "The control panel could not start."); return S_OK; }
             g_ctl = c;
+            ComPtr<ICoreWebView2Controller2> c2; // white until the page loads, otherwise
+            if (SUCCEEDED(g_ctl.As(&c2))) c2->put_DefaultBackgroundColor({255, GetRValue(DARK), GetGValue(DARK), GetBValue(DARK)});
             c->get_CoreWebView2(&g_web);
             ComPtr<ICoreWebView2Settings> s;
             g_web->get_Settings(&s);
@@ -211,11 +237,11 @@ void host_main(int w, int h, HANDLE ready) {
     auto reg = [&](const wchar_t *name, WNDPROC p, UINT style) {
         WNDCLASSEXW c{sizeof c};
         c.style = style; c.lpfnWndProc = p; c.hInstance = inst; c.lpszClassName = name;
-        c.hCursor = LoadCursorW(nullptr, IDC_ARROW); c.hbrBackground = (HBRUSH)GetStockObject(BLACK_BRUSH);
+        c.hCursor = LoadCursorW(nullptr, IDC_ARROW); c.hbrBackground = CreateSolidBrush(DARK);
         c.hIcon = c.hIconSm = LoadIconW(inst, MAKEINTRESOURCEW(1));
         RegisterClassExW(&c);
     };
-    reg(L"BloodmilkOutput", main_proc, CS_DBLCLKS); reg(L"BloodmilkPanel", panel_proc, 0); reg(L"BloodmilkHost", hidden_proc, 0);
+    reg(L"BloodmilkOutput", main_proc, CS_DBLCLKS | CS_HREDRAW | CS_VREDRAW); reg(L"BloodmilkPanel", panel_proc, 0); reg(L"BloodmilkHost", hidden_proc, 0);
     g_hidden = CreateWindowExW(0, L"BloodmilkHost", L"", 0, 0, 0, 0, 0, HWND_MESSAGE, nullptr, inst, nullptr);
     RECT r{0, 0, w, h};
     AdjustWindowRect(&r, WS_OVERLAPPEDWINDOW, FALSE);
@@ -228,7 +254,13 @@ void host_main(int w, int h, HANDLE ready) {
     DragAcceptFiles(g_win, TRUE);
     SetTimer(g_win, 1, 500, nullptr);
     read_refresh();
+    // Hidden from the desktop until it has been painted, so not even one white frame shows.
+    BOOL cloak = TRUE;
+    DwmSetWindowAttribute(g_win, DWMWA_CLOAK, &cloak, sizeof cloak);
     ShowWindow(g_win, SW_SHOWNORMAL);
+    UpdateWindow(g_win);
+    cloak = FALSE;
+    DwmSetWindowAttribute(g_win, DWMWA_CLOAK, &cloak, sizeof cloak);
     SetEvent(ready);
     MSG m;
     // A flag, not WM_QUIT: capture tools that hook this thread can swallow messages.
@@ -253,6 +285,7 @@ void post_event(char kind, const std::string &body) {
     if (g_events.size() < 4096) g_events.push_back(kind + body);
 }
 HWND main_window() { return g_win; }
+void picture_started() { g_picture = true; }
 HWND host_hidden_window() { return g_hidden; }
 std::wstring data_dir() { return g_data; }
 } // namespace bm

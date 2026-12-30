@@ -1,7 +1,7 @@
 // Text through DirectWrite, images through WIC. Results are premultiplied BGRA.
 #include "internal.h"
 #include <d2d1_1.h>
-#include <dwrite.h>
+#include <dwrite_1.h>
 #include <wincodec.h>
 #include <wrl/client.h>
 #include <algorithm>
@@ -43,7 +43,7 @@ bool bm::save_png(const std::wstring &path, int w, int h, const uint8_t *bgra) {
 }
 
 extern "C" {
-int32_t bm_text_texture(const uint8_t *text, size_t len, const uint8_t *font, size_t fn, float px, int32_t weight, int32_t italic, int32_t *w, int32_t *h) {
+int32_t bm_text_texture(const uint8_t *text, size_t len, const uint8_t *font, size_t fn, float px, int32_t weight, int32_t italic, float spacing, int32_t *w, int32_t *h) {
     if (!wic()) return bm::fail("Windows Imaging is not available");
     if (!g_d2d) D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, g_d2d.GetAddressOf());
     if (!g_dw) DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED, __uuidof(IDWriteFactory), (IUnknown **)g_dw.GetAddressOf());
@@ -55,11 +55,22 @@ int32_t bm_text_texture(const uint8_t *text, size_t len, const uint8_t *font, si
                                       italic ? DWRITE_FONT_STYLE_ITALIC : DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, px, L"", &fmt)) ||
         FAILED(g_dw->CreateTextLayout(t.c_str(), (UINT32)t.size(), fmt.Get(), 8000, 4000, &lay))) return bm::fail("could not lay out the text");
     lay->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
+    ComPtr<IDWriteTextLayout1> lay1;
+    if (spacing != 0 && SUCCEEDED(lay.As(&lay1))) lay1->SetCharacterSpacing(0, spacing * px, 0, {0, (UINT32)t.size()});
     DWRITE_TEXT_METRICS m{};
     lay->GetMetrics(&m);
+    // A long scrolling message can be wider than a texture. Draw it smaller and
+    // report the size it stands for.
+    const float widest = 16000.f, full = m.width + px * 0.7f;
+    if (full > widest && px > 7.f) {
+        const float k = std::fmax(widest * 0.98f / full, 6.f / px);
+        const int id = bm_text_texture(text, len, font, fn, px * k, weight, italic, spacing, w, h);
+        if (id > 0) { *w = (int32_t)(*w / k); *h = (int32_t)(*h / k); }
+        return id;
+    }
     // Room for the shader's outline and glow.
     const float pad = std::ceil(px * 0.35f);
-    const UINT tw = (UINT)std::fmin(std::ceil(m.width) + pad * 2, 8192.f), th = (UINT)std::fmin(std::ceil(m.height) + pad * 2, 4096.f);
+    const UINT tw = (UINT)std::fmin(std::ceil(m.width) + pad * 2, 16384.f), th = (UINT)std::fmin(std::ceil(m.height) + pad * 2, 4096.f);
     lay->SetMaxWidth(std::ceil(m.width) + 1); lay->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER);
     ComPtr<IWICBitmap> bmp; ComPtr<ID2D1RenderTarget> rt; ComPtr<ID2D1SolidColorBrush> white;
     if (FAILED(wic()->CreateBitmap(tw, th, GUID_WICPixelFormat32bppPBGRA, WICBitmapCacheOnLoad, &bmp)) ||
@@ -72,6 +83,27 @@ int32_t bm_text_texture(const uint8_t *text, size_t len, const uint8_t *font, si
     if (FAILED(rt->EndDraw())) return bm::fail("could not draw the text");
     *w = (int32_t)tw; *h = (int32_t)th;
     return upload(bmp.Get(), tw, th);
+}
+
+int32_t bm_fonts(uint8_t *out, size_t cap) {
+    if (!g_dw) DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED, __uuidof(IDWriteFactory), (IUnknown **)g_dw.GetAddressOf());
+    ComPtr<IDWriteFontCollection> all;
+    if (!g_dw || FAILED(g_dw->GetSystemFontCollection(&all, TRUE))) return bm::fail("The fonts could not be listed");
+    std::vector<std::wstring> names;
+    for (UINT32 i = 0; i < all->GetFontFamilyCount(); i++) {
+        ComPtr<IDWriteFontFamily> f; ComPtr<IDWriteLocalizedStrings> s;
+        if (FAILED(all->GetFontFamily(i, &f)) || FAILED(f->GetFamilyNames(&s))) continue;
+        UINT32 at = 0, n = 0; BOOL has = FALSE;
+        s->FindLocaleName(L"en-us", &at, &has);
+        if (!has) at = 0;
+        if (FAILED(s->GetStringLength(at, &n))) continue;
+        std::wstring name(n + 1, 0);
+        if (SUCCEEDED(s->GetString(at, &name[0], n + 1))) { name.resize(n); names.push_back(name); }
+    }
+    std::sort(names.begin(), names.end(), [](auto &a, auto &b) { return _wcsicmp(a.c_str(), b.c_str()) < 0; });
+    std::string list;
+    for (auto &n : names) { const std::string u = bm::utf8(n); if (list.size() + u.size() + 1 <= cap) list += u + "\n"; }
+    return bm::give(list, out, cap);
 }
 
 int32_t bm_card_texture(const uint8_t *text, size_t len, float px, int32_t *w, int32_t *h) {

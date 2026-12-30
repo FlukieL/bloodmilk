@@ -107,6 +107,18 @@ try {
   await js(`send('play', { id: 'vinyl_groove' })`); await sleep(1500); await shot('text-between-scenes'); await sleep(2500); await shot('text-on-vinyl');
   await js(`tab = 'Text'; draw()`); ok('text shape settings show', await js(`document.body.textContent.includes('Repeat along the line')`)); await picture('panel-text-shape');
 
+  // Fonts and the marquee.
+  ok('installed fonts are listed', await js(`full.fonts.length > 20 && full.fonts.includes('Segoe UI') && full.fonts.includes('Arial')`), await js('full.fonts.length'));
+  await js(`S.texts[0].follow = ''; draw(); document.querySelector('.font-now').click()`); await sleep(300); await picture('panel-fonts');
+  ok('the font list opens, ready to type in', await js(`document.activeElement.id === 'font-find' && document.querySelectorAll('#fonts [data-font]').length >= full.fonts.length`));
+  await js(`(() => { const f = document.getElementById('font-find'); f.value = 'georg'; f.dispatchEvent(new Event('input')); })()`); await picture('panel-fonts-found');
+  ok('typing narrows it', await js(`[...document.querySelectorAll('#fonts [data-font]')].every(b => /georg/i.test(b.dataset.font)) && !!document.querySelector('#fonts [data-font=Georgia]')`));
+  ok('names are drawn in their own font', await js(`getComputedStyle(document.querySelector('#fonts [data-font=Georgia]')).fontFamily.includes('Georgia')`));
+  await js(`document.querySelector('#fonts [data-font=Georgia]').click()`); ok('a font is chosen', await until(() => saved().texts[0].font === 'Georgia') && await js(`!document.getElementById('fonts')`));
+  await set(`S.texts[0].font = 'No Such Font'`); ok('a missing font is explained', await js(`document.body.textContent.includes('This font is not installed')`));
+  await set(`Object.assign(S.texts[0], { font: 'Georgia', scroll: 'left', repeat: true, scroll_speed: .3, size: .12, x: .5, y: .5 })`); await sleep(1500); await shot('marquee'); await picture('panel-marquee');
+  ok('marquee settings show and are saved', await js(`document.body.textContent.includes('Repeat without a break')`) && await until(() => saved().texts[0].scroll === 'left'));
+
   // Colours that belong to the playlist.
   const scheme = () => js('live.theme');
   await js(`S.look.theme = 'Mono'; playingList().colors = 'list'; playingList().themes = ['Neon', 'Ember']; playingList().color_seconds = 0; tab = 'Playlists'; again()`);

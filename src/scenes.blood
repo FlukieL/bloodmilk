@@ -33,6 +33,8 @@ pub struct Library {
     priv common: str
     pub vert: Vec<u8>
     priv watch: u64
+    /// Wait for each pipeline, so its errors show. Off while starting, to be quick.
+    pub careful: bool
     /// Goes up when anything changed, so the panel knows to refresh.
     pub version: u64
 }
@@ -84,7 +86,7 @@ pub fn Library.open(root: str, data: str) -> Library needs { std.sys.Fs, bloodmi
     let _ = try std.sys.Fs.make_dir_all("$data/cache")
     let _ = try std.sys.Fs.make_dir_all("$data/scenes")
     let _ = try std.sys.Fs.make_dir_all("$data/transitions")
-    let lib = Library { scenes: [], root: root.clone(), data: data.clone(), common, vert: [], watch: 0, version: 0 }
+    let lib = Library { scenes: [], root: root.clone(), data: data.clone(), common, vert: [], watch: 0, careful: false, version: 0 }
     let vert = std.sys.Fs.read_text("$root/assets/shaders/fullscreen.vert")?
     lib.vert = lib.compile(vert, "vert") catch { Bad { message } => { fail std.Malformed { at: message.len() } } }
     lib
@@ -145,7 +147,7 @@ fn entry_main(entry: str) -> str {
 priv fn Library.scene_pipe(lib: Library, source: str, entry: str) -> i32 needs { std.sys.Fs, bloodmilk.native.Host, bloodmilk.native.Gpu } fails { Bad } {
     let spv = lib.compile("${lib.common}\n${entry_head(entry)}\n#line 1\n$source\n${entry_main(entry)}\n", "frag")?
     let p = bloodmilk.native.Gpu.pipe(lib.vert, spv, 1, 0)
-    if p < 0 { fail Bad { message: bloodmilk.native.error() } }
+    if p < 0 || (lib.careful && bloodmilk.native.Gpu.pipe_wait(p) != 0) { fail Bad { message: bloodmilk.native.error() } }
     p
 }
 

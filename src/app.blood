@@ -87,6 +87,7 @@ pub struct App {
     /// The frame limit in force, 0 = none.
     pub pace: i32 = 0
     pub driver_limit: i32 = 0
+    pub fonts: Vec<str> = []
 }
 
 fn note(text: str) needs { bloodmilk.native.Host } {
@@ -291,7 +292,7 @@ pub fn App.send_full(mut a: App) needs { bloodmilk.native.Audio, bloodmilk.nativ
     bloodmilk.native.Host.send(std.json.encode(bloodmilk.panel.Full {
         version: bloodmilk.version.CURRENT.clone(), portable: a.portable, gpu, adapters, reflex: a.reflex, monitors: bloodmilk.native.Host.monitors(), refresh: bloodmilk.native.Host.refresh(),
         driver_limit: a.driver_limit, actions: bloodmilk.keys.actions(), home: bloodmilk.version.HOME.clone(),
-        settings: a.set.clone(), scenes, devices, themes: bloodmilk.theme.builtin(),
+        settings: a.set.clone(), scenes, devices, fonts: a.fonts.clone(), themes: bloodmilk.theme.builtin(),
     }))
 }
 
@@ -750,6 +751,9 @@ pub fn App.command(mut a: App, json: str) needs { std.sys.Fs, bloodmilk.native.A
     match c.cmd {
         "ready" | "refresh" => {
             a.driver_limit = bloodmilk.native.Gpu.driver_limit()
+            let names: Vec<u8> = Vec.filled(200000, 0)
+            let n = bloodmilk.native.Gpu.fonts(mut names)
+            a.fonts = std.text.trim_end(bloodmilk.native.text_of(names, n)).lines()
             a.send_full()
         }
         "key" => { a.key(c.id, false) }

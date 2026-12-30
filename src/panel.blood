@@ -35,6 +35,8 @@ pub struct Full {
     pub settings: bloodmilk.config.Settings
     pub scenes: Vec<SceneInfo>
     pub devices: Vec<Device>
+    /// Installed font families.
+    pub fonts: Vec<str>
     pub themes: Vec<bloodmilk.theme.Theme>
 }
 

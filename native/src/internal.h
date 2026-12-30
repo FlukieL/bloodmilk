@@ -18,6 +18,7 @@ void post_event(char kind, const std::string &body);
 HWND main_window();
 std::wstring data_dir();
 void wake_host();
+void picture_started();                    // the GPU owns the picture window from now on
 
 inline std::string str(const uint8_t *p, size_t n) { return p && n ? std::string((const char *)p, n) : std::string(); }
 inline std::wstring wide(const std::string &s) {

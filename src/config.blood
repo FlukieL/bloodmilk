@@ -127,6 +127,14 @@ pub struct Text {
     pub travel: f32 = 0.0
     /// Fill the line with copies.
     pub repeat: bool = false
+    /// Marquee for straight text: "" = still, left, right, up, down or bounce
+    pub scroll: str = ""
+    /// Screens per second.
+    pub scroll_speed: f32 = 0.15
+    /// Space between repeats, as a share of the screen.
+    pub scroll_gap: f32 = 0.1
+    /// Extra space between letters, as a share of the text size.
+    pub spacing: f32 = 0.0
 }
 
 @derive(std.Json)
@@ -235,6 +243,9 @@ pub fn Settings.tidy(mut s: Settings) {
         t.radius = fix(t.radius, 0.05, 2.0)
         t.offset = fix(t.offset, -4.0, 4.0)
         t.travel = fix(t.travel, -2.0, 2.0)
+        t.scroll_speed = fix(t.scroll_speed, 0.0, 5.0)
+        t.scroll_gap = fix(t.scroll_gap, 0.0, 4.0)
+        t.spacing = fix(t.spacing, -0.2, 2.0)
     }
     while s.browsers.len() > 8 { let _ = try s.browsers.pop() }
     for b in mut s.browsers {

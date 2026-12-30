@@ -84,7 +84,14 @@ pub fn Pipes.load(lib: bloodmilk.scenes.Library) -> Pipes needs { std.sys.Fs, bl
 }
 
 /// Text or a picture ready to draw. `key` tells when it must be made again.
-pub struct Sprite { pub key: str, pub tex: i32, pub w: i32, pub h: i32 }
+pub struct Sprite {
+    pub key: str
+    pub tex: i32
+    pub w: i32
+    pub h: i32
+    /// Screens a marquee has travelled.
+    pub moved: f32 = 0.0
+}
 
 pub struct Stage {
     pub pipes: Pipes
@@ -248,16 +255,20 @@ pub fn Stage.finish(mut s: Stage, look: bloodmilk.config.Look, perf: bloodmilk.c
 /// Makes sprite `i` match the text, only doing work when something changed.
 pub fn Stage.prepare(mut s: Stage, i: u64, t: bloodmilk.config.Text) needs { bloodmilk.native.Gpu } {
     while s.sprites.len() <= i { s.sprites.push(Sprite { key: "", tex: 0, w: 0, h: 0 }) }
+    s.sprites[i].moved = if t.scroll.is_empty() { 0.0 } else { s.sprites[i].moved + t.scroll_speed * s.u.f[TIME + 1] }
+    // A ticker runs on one line.
+    let words = if t.follow.is_empty() && (t.scroll == "left" || t.scroll == "right") { std.text.join(t.text.lines(), "   ") } else { t.text.clone() }
     let px = std.f32.max(t.size * s.out_h.to_f32(), 6.0)
-    let key = if t.image.is_empty() { "$px|${t.weight}|${t.italic}|${t.font}|${t.text}" } else { "image|${t.image}" }
+    let key = if t.image.is_empty() { "$px|${t.weight}|${t.italic}|${t.spacing}|${t.font}|$words" } else { "image|${t.image}" }
     if s.sprites[i].key == key { return }
     let w: i32 = 0
     let h: i32 = 0
     let tex = if !t.image.is_empty() { bloodmilk.native.Gpu.image(t.image, mut w, mut h) }
         else if t.text.trim().is_empty() { 0 }
-        else { bloodmilk.native.Gpu.text(t.text, t.font, px, t.weight, if t.italic { 1 } else { 0 }, mut w, mut h) }
+        else { bloodmilk.native.Gpu.text(words, t.font, px, t.weight, if t.italic { 1 } else { 0 }, t.spacing, mut w, mut h) }
     bloodmilk.native.Gpu.free(s.sprites[i].tex)
-    s.sprites[i] = Sprite { key, tex: std.num.max(tex, 0), w, h }
+    let moved = s.sprites[i].moved
+    s.sprites[i] = Sprite { key, tex: std.num.max(tex, 0), w, h, moved }
 }
 
 pub fn Stage.text(mut s: Stage, i: u64, t: bloodmilk.config.Text, target: i32, tw: i32, th: i32, opacity: f32, beat: f32) needs { bloodmilk.native.Gpu } {
@@ -286,7 +297,45 @@ pub fn Stage.text(mut s: Stage, i: u64, t: bloodmilk.config.Text, target: i32, t
         let _ = bloodmilk.native.Gpu.pass(target, pipe, [tex, s.audio_tex, s.paths[0], s.paths[1]], s.u.f, 0.0, 0.0, tw.to_f32(), th.to_f32(), 0)
         return
     }
-    let _ = bloodmilk.native.Gpu.pass(target, pipe, [tex], s.u.f, t.x * tw.to_f32() - w * 0.5, t.y * th.to_f32() - h * 0.5, w, h, 0)
+    if !t.scroll.is_empty() {
+        s.scroll(i, t, target, pipe, tw.to_f32(), th.to_f32(), w, h, k)
+        return
+    }
+    s.sprite_at(i, target, pipe, tw.to_f32(), th.to_f32(), t.x * tw.to_f32() - w * 0.5, t.y * th.to_f32() - h * 0.5, w, h)
+}
+
+/// Draws a text or picture with its corner at x, y. Only the part on screen is drawn,
+/// as a long marquee is wider than a graphics card's largest drawing area.
+priv fn Stage.sprite_at(mut s: Stage, i: u64, target: i32, pipe: i32, tw: f32, th: f32, x: f32, y: f32, w: f32, h: f32) needs { bloodmilk.native.Gpu } {
+    let x0 = std.f32.floor(std.f32.max(x, 0.0))
+    let y0 = std.f32.floor(std.f32.max(y, 0.0))
+    let x1 = std.f32.min(x + w + 1.0, tw)
+    let y1 = std.f32.min(y + h + 1.0, th)
+    if x1 <= x0 || y1 <= y0 { return }
+    s.u.set(EXTRA + 20, x, y, w, h)
+    let _ = bloodmilk.native.Gpu.pass(target, pipe, [s.sprites[i].tex], s.u.f, x0, y0, x1 - x0, y1 - y0, 0)
+}
+
+/// Draws a marquee. `k` is the scale without the beat, so pulsing does not shake it.
+priv fn Stage.scroll(mut s: Stage, i: u64, t: bloodmilk.config.Text, target: i32, pipe: i32, tw: f32, th: f32, w: f32, h: f32, k: f32) needs { bloodmilk.native.Gpu } {
+    let calm_w = s.sprites[i].w.to_f32() * k
+    let calm_h = s.sprites[i].h.to_f32() * k
+    let moved = s.sprites[i].moved
+    let x = t.x * tw - w * 0.5
+    let y = t.y * th - h * 0.5
+    if t.scroll == "bounce" {
+        let turn = moved * tw / std.f32.max(std.f32.abs(tw - calm_w), 1.0)
+        let go = 1.0 - std.f32.abs((turn - std.f32.floor(turn * 0.5) * 2.0) - 1.0)
+        s.sprite_at(i, target, pipe, tw, th, (tw - calm_w) * go - (w - calm_w) * 0.5, y, w, h)
+    } else if t.scroll == "up" || t.scroll == "down" {
+        for at in bloodmilk.show.marquee(moved, calm_h, th, t.scroll_gap, t.repeat, t.scroll == "down") {
+            s.sprite_at(i, target, pipe, tw, th, x, at - (h - calm_h) * 0.5, w, h)
+        }
+    } else {
+        for at in bloodmilk.show.marquee(moved, calm_w, tw, t.scroll_gap, t.repeat, t.scroll == "right") {
+            s.sprite_at(i, target, pipe, tw, th, at - (w - calm_w) * 0.5, y, w, h)
+        }
+    }
 }
 
 /// A dark card with a table (see bm_card_texture), centred across at height `y`.

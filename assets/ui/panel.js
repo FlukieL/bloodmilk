@@ -61,6 +61,32 @@ function listTools(list, i) {
   return el('div', { className: 'row' }, button('Duplicate', () => { list.splice(i + 1, 0, structuredClone(list[i])); again(); }), button('Remove', () => { list.splice(i, 1); again(); }, { className: 'quiet' }));
 }
 
+// ---- Font list, each name drawn in its own font ----
+let fontOpen = -1, fontFind = '';
+const recentFonts = () => [...new Set(S.texts.map(t => t.font))].filter(f => full.fonts.includes(f));
+function fontPicker(t, i) {
+  const face = (node, f) => { node.style.fontFamily = `"${f.replace(/["\\\\]/g, '')}", "Segoe UI"`; return node; };
+  const missing = !full.fonts.includes(t.font);
+  const show = face(el('button', { type: 'button', className: 'font-now', 'aria-expanded': fontOpen === i, onclick: () => { fontOpen = fontOpen === i ? -1 : i; fontFind = ''; draw(); if (fontOpen === i) $('font-find').focus(); } }, t.font), t.font);
+  const kids = [field('Font', show, missing ? 'This font is not installed, so Windows picks another.' : null)];
+  if (fontOpen !== i) return kids;
+  const choose = f => { t.font = f; fontOpen = -1; again(); };
+  const row = f => face(el('button', { type: 'button', className: f === t.font ? 'on' : '', 'data-font': f, onclick: () => choose(f) }, f, el('small', {}, (t.text || 'Your text').split('\n')[0].slice(0, 40))), f);
+  const list = el('div', { className: 'fonts', id: 'fonts' });
+  const fill = () => {
+    const want = fontFind.trim().toLowerCase(), found = full.fonts.filter(f => f.toLowerCase().includes(want)), used = want ? [] : recentFonts();
+    list.replaceChildren(...(used.length ? [el('b', {}, 'In use'), ...used.map(row), el('b', {}, `All fonts (${full.fonts.length})`)] : []), ...found.map(row), ...(found.length ? [] : [el('p', {}, 'No installed font has that name.')]));
+  };
+  list.addEventListener('keydown', e => { // arrows move through the list
+    const step = { ArrowDown: 1, ArrowUp: -1 }[e.key]; if (!step) return;
+    e.preventDefault(); const all = [...list.querySelectorAll('button')], next = all[all.indexOf(document.activeElement) + step]; (next || $('font-find')).focus();
+  });
+  const find = el('input', { type: 'text', id: 'font-find', placeholder: 'Find a font', 'aria-label': 'Find a font', value: fontFind, spellcheck: false, oninput: e => { fontFind = e.target.value; fill(); },
+    onkeydown: e => { const first = list.querySelector('[data-font]'); if (e.key === 'ArrowDown' && first) { e.preventDefault(); first.focus(); } if (e.key === 'Enter' && first) choose(first.dataset.font); if (e.key === 'Escape') { fontOpen = -1; draw(); } } });
+  fill();
+  return [...kids, el('div', { className: 'font-box' }, find, list, el('small', {}, 'Fonts you install in Windows show up here after "Look for new fonts".'), button('Look for new fonts', () => send('refresh'), { className: 'quiet' }))];
+}
+
 // ---- Colours of the playing playlist ----
 const allThemes = () => [...S.themes, ...full.themes];
 const playingList = () => S.playlists.find(x => x.name === S.playlist) || S.playlists[0];
@@ -201,10 +227,12 @@ const pages = {
   },
   Text() {
     return [el('h2', {}, 'Text and logos'), el('p', {}, 'Titles, names and pictures over the visuals. Drop a PNG or JPG onto the picture window to add a logo.'),
-      button('Add text', () => { openCards.add('x' + S.texts.length); S.texts.push({ on: true, text: 'Your text', image: '', font: 'Segoe UI', size: .08, weight: 700, italic: false, color: '#ffffff', scheme: false, opacity: 1, x: .5, y: .9, outline: 0, outline_color: '#000000', glow: .5, glow_color: '#c4122f', pulse: .15, wobble: 0, shimmer: 0, feed: false, follow: '', radius: .6, offset: .6, travel: 0, repeat: false }); again(); }, { className: 'main' }), el('p'),
+      button('Add text', () => { openCards.add('x' + S.texts.length); S.texts.push({ on: true, text: 'Your text', image: '', font: 'Segoe UI', size: .08, weight: 700, italic: false, color: '#ffffff', scheme: false, opacity: 1, x: .5, y: .9, outline: 0, outline_color: '#000000', glow: .5, glow_color: '#c4122f', pulse: .15, wobble: 0, shimmer: 0, feed: false, follow: '', radius: .6, offset: .6, travel: 0, repeat: false, scroll: '', scroll_speed: .15, scroll_gap: .1, spacing: 0 }); again(); }, { className: 'main' }), el('p'),
       S.texts.map((t, i) => card('x' + i, t.image ? t.image.split(/[\\/]/).pop() : t.text || 'Empty', t.on ? '' : 'hidden', check('Show', t, 'on'),
-        t.image ? text('Picture file', t, 'image') : [field('Text', el('textarea', { rows: 2, value: t.text, oninput: e => { t.text = e.target.value; changed(); } })), text('Font', t, 'font', 'Any font installed on this PC.'), range('Weight', t, 'weight', 100, 900, 100), check('Italic', t, 'italic'), check('Use the colour scheme', t, 'scheme'), color('Colour', t, 'color')],
+        t.image ? text('Picture file', t, 'image') : [field('Text', el('textarea', { rows: 2, value: t.text, oninput: e => { t.text = e.target.value; changed(); } })), fontPicker(t, i), pick('Weight', t, 'weight', [[100, 'Thin'], [200, 'Extra light'], [300, 'Light'], [400, 'Regular'], [500, 'Medium'], [600, 'Semibold'], [700, 'Bold'], [800, 'Extra bold'], [900, 'Black']], 'A font without this weight uses its nearest one.'), percent('Letter spacing', t, 'spacing', -0.1, 1), check('Italic', t, 'italic'), check('Use the colour scheme', t, 'scheme'), color('Colour', t, 'color')],
         pick('Shape', t, 'follow', [['', 'Straight'], ['scene', 'Follow the scene'], ['circle', 'Around a circle'], ['wave', 'On a moving wave']], t.follow === 'scene' ? 'Bends around the shapes in each scene, such as the edge of a ring. Scenes without one use a gentle wave.' : null, draw),
+        !t.follow && [pick('Marquee', t, 'scroll', [['', 'Off'], ['left', 'Scroll left'], ['right', 'Scroll right'], ['up', 'Scroll up'], ['down', 'Scroll down'], ['bounce', 'Side to side']], null, draw),
+          t.scroll && [percent('Speed', t, 'scroll_speed', 0.01, 1), t.scroll !== 'bounce' && check('Repeat without a break', t, 'repeat', 'Off waits until the text has left before it comes round again.', draw), t.scroll !== 'bounce' && t.repeat && percent('Space between', t, 'scroll_gap', 0, 1)]],
         percent('Size', t, 'size', 0.02, 1), percent(t.follow === 'scene' || t.follow === 'wave' ? 'Place along the line' : 'Across', t, 'x'), percent(t.follow === 'scene' ? 'Down, when on a wave' : 'Down', t, 'y'),
         t.follow === 'circle' && percent('Circle size', t, 'radius', 0.1, 1.5), t.follow && [range('Distance from the line', t, 'offset', -2, 2, 0.05), percent('Travel', t, 'travel', -1, 1, 'Moves the text along the line. Below zero goes the other way.'), check('Repeat along the line', t, 'repeat')], percent('Opacity', t, 'opacity'),
         range('Outline', t, 'outline', 0, 12, 0.5), color('Outline colour', t, 'outline_color'), percent('Glow', t, 'glow', 0, 2), color('Glow colour', t, 'glow_color'),

@@ -6,7 +6,12 @@
 #include "internal.h"
 #include <vulkan/vulkan.h>
 #include <algorithm>
+#include <condition_variable>
+#include <deque>
 #include <map>
+#include <memory>
+#include <mutex>
+#include <thread>
 #include <vector>
 
 #define GLOBAL_FNS(X) X(vkCreateInstance) X(vkEnumerateInstanceVersion)
@@ -67,7 +72,17 @@ VkSampler g_sampler; VkDescriptorSetLayout g_set_layout; VkPipelineLayout g_layo
 VkPhysicalDeviceMemoryProperties g_memory; VkPhysicalDeviceProperties g_props;
 Frame g_frames[FRAMES]; uint64_t g_frame_no; uint32_t g_image; bool g_in_frame, g_swap_dirty;
 int g_vsync = 1; VkExtent2D g_extent;
-std::map<int, Tex> g_tex; std::map<int, VkPipeline> g_pipes; int g_next_id = 1;
+// A pipeline, made by a worker thread because drivers can take long over it.
+struct Pipe {
+    std::vector<uint32_t> code[2];
+    int32_t fmt = 0, blend = 0;
+    VkPipeline pipe = 0;
+    enum { WAITING, WORKING, DONE } state = WAITING;
+    std::string error;
+};
+std::mutex g_pipe_lock; std::condition_variable g_pipe_work, g_pipe_done;
+std::deque<std::shared_ptr<Pipe>> g_pipe_queue; std::vector<std::thread> g_pipe_threads; bool g_pipe_stop = false;
+std::map<int, Tex> g_tex; std::map<int, std::shared_ptr<Pipe>> g_pipes; int g_next_id = 1;
 std::vector<std::pair<uint64_t, Tex>> g_dead_tex; std::vector<std::pair<uint64_t, VkPipeline>> g_dead_pipes;
 int g_blank; float g_gpu_ms; std::string g_adapters; std::wstring g_capture;
 bool g_reflex_ok, g_reflex; uint32_t g_reflex_us; VkSemaphore g_reflex_sem; uint64_t g_reflex_value, g_present_id;
@@ -401,6 +416,82 @@ bool make_shared() {
     return g_blank > 0;
 }
 
+// Runs on a worker, or on the drawing thread when it cannot wait.
+void make_pipe(Pipe &p) {
+    VkShaderModule mod[2]{};
+    VkPipelineShaderStageCreateInfo st[2]{};
+    VkResult r = VK_SUCCESS;
+    for (int i = 0; i < 2 && r == VK_SUCCESS; i++) {
+        VkShaderModuleCreateInfo mi{VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO, nullptr, 0, p.code[i].size() * 4, p.code[i].data()};
+        r = vkCreateShaderModule(g_dev, &mi, nullptr, &mod[i]);
+        st[i].sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
+        st[i].stage = i ? VK_SHADER_STAGE_FRAGMENT_BIT : VK_SHADER_STAGE_VERTEX_BIT;
+        st[i].module = mod[i]; st[i].pName = "main";
+    }
+    if (r == VK_SUCCESS) {
+        const int32_t fmt = p.fmt, blend = p.blend;
+        VkPipelineVertexInputStateCreateInfo vi{VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO};
+        VkPipelineInputAssemblyStateCreateInfo ia{VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO};
+        ia.topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
+        VkPipelineViewportStateCreateInfo vp{VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO};
+        vp.viewportCount = vp.scissorCount = 1;
+        VkPipelineRasterizationStateCreateInfo rs{VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO};
+        rs.lineWidth = 1;
+        VkPipelineMultisampleStateCreateInfo ms{VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO};
+        ms.rasterizationSamples = VK_SAMPLE_COUNT_1_BIT;
+        VkPipelineColorBlendAttachmentState a{};
+        a.colorWriteMask = 15; a.blendEnable = blend != BM_BLEND_NONE;
+        a.srcColorBlendFactor = a.srcAlphaBlendFactor = VK_BLEND_FACTOR_ONE;
+        a.dstColorBlendFactor = a.dstAlphaBlendFactor = blend == BM_BLEND_ADD ? VK_BLEND_FACTOR_ONE : VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA;
+        VkPipelineColorBlendStateCreateInfo cb{VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO};
+        cb.attachmentCount = 1; cb.pAttachments = &a;
+        VkDynamicState dyn[] = {VK_DYNAMIC_STATE_VIEWPORT, VK_DYNAMIC_STATE_SCISSOR};
+        VkPipelineDynamicStateCreateInfo ds{VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO};
+        ds.dynamicStateCount = 2; ds.pDynamicStates = dyn;
+        const VkFormat f = to_format(fmt);
+        VkPipelineRenderingCreateInfo ri{VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO};
+        ri.colorAttachmentCount = 1; ri.pColorAttachmentFormats = &f;
+        VkGraphicsPipelineCreateInfo pi{VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO, &ri};
+        pi.stageCount = 2; pi.pStages = st; pi.pVertexInputState = &vi; pi.pInputAssemblyState = &ia;
+        pi.pViewportState = &vp; pi.pRasterizationState = &rs; pi.pMultisampleState = &ms;
+        pi.pColorBlendState = &cb; pi.pDynamicState = &ds; pi.layout = g_layout;
+        r = vkCreateGraphicsPipelines(g_dev, 0, 1, &pi, nullptr, &p.pipe);
+    }
+    for (auto m : mod) if (m) vkDestroyShaderModule(g_dev, m, nullptr);
+    if (r != VK_SUCCESS) { p.pipe = 0; p.error = "The graphics driver refused a shader (" + std::to_string((int)r) + ")"; }
+}
+void pipe_worker() {
+    SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
+    std::unique_lock<std::mutex> l(g_pipe_lock);
+    for (;;) {
+        g_pipe_work.wait(l, [] { return g_pipe_stop || !g_pipe_queue.empty(); });
+        if (g_pipe_stop) return;
+        auto p = g_pipe_queue.front();
+        g_pipe_queue.pop_front();
+        if (p->state != Pipe::WAITING) continue;
+        p->state = Pipe::WORKING;
+        l.unlock(); make_pipe(*p); l.lock();
+        p->state = Pipe::DONE;
+        g_pipe_done.notify_all();
+    }
+}
+// The finished pipeline. Makes it here and now if no worker has started on it.
+VkPipeline finished(const std::shared_ptr<Pipe> &p) {
+    std::unique_lock<std::mutex> l(g_pipe_lock);
+    if (p->state == Pipe::WAITING) {
+        p->state = Pipe::WORKING;
+        l.unlock(); make_pipe(*p); l.lock();
+        p->state = Pipe::DONE;
+    }
+    g_pipe_done.wait(l, [&] { return p->state == Pipe::DONE; });
+    return p->pipe;
+}
+void stop_pipes() {
+    { std::lock_guard<std::mutex> l(g_pipe_lock); g_pipe_stop = true; g_pipe_queue.clear(); }
+    g_pipe_work.notify_all();
+    for (auto &t : g_pipe_threads) t.join();
+    g_pipe_threads.clear(); g_pipe_stop = false;
+}
 } // namespace
 
 int bm::gpu_upload_rows(int32_t id, const void *src, size_t pitch) {
@@ -464,10 +555,11 @@ int32_t bm_gpu_init(const uint8_t *adapter, size_t adapter_len, int32_t vsync, i
 
 void bm_gpu_shutdown(void) {
     if (!g_dev) return;
+    stop_pipes();
     vkDeviceWaitIdle(g_dev);
     collect(true);
     for (auto &t : g_tex) drop(t.second);
-    for (auto &p : g_pipes) vkDestroyPipeline(g_dev, p.second, nullptr);
+    for (auto &p : g_pipes) vkDestroyPipeline(g_dev, p.second->pipe, nullptr);
     g_tex.clear(); g_pipes.clear();
     drop_swapchain();
     if (g_swap) vkDestroySwapchainKHR(g_dev, g_swap, nullptr);
@@ -514,58 +606,30 @@ int32_t bm_tex_upload_f32(int32_t id, const float *data, size_t count) { return 
 
 int32_t bm_pipe_create(const uint8_t *vert, size_t vn, const uint8_t *frag, size_t fn, int32_t fmt, int32_t blend) {
     if (!g_dev || vn < 20 || fn < 20 || vn % 4 || fn % 4) return bm::fail("bad shader data");
-    VkShaderModule mod[2]{};
+    auto p = std::make_shared<Pipe>();
     const uint8_t *src[2] = {vert, frag}; const size_t len[2] = {vn, fn};
-    VkPipelineShaderStageCreateInfo st[2]{};
-    bool ok = true;
     for (int i = 0; i < 2; i++) {
-        std::vector<uint32_t> words(len[i] / 4);
-        memcpy(words.data(), src[i], len[i]);
-        if (words[0] != 0x07230203) { ok = false; bm::fail("not a SPIR-V shader"); break; }
-        VkShaderModuleCreateInfo mi{VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO, nullptr, 0, len[i], words.data()};
-        if (!(ok = check(vkCreateShaderModule(g_dev, &mi, nullptr, &mod[i]), "shader"))) break;
-        st[i].sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
-        st[i].stage = i ? VK_SHADER_STAGE_FRAGMENT_BIT : VK_SHADER_STAGE_VERTEX_BIT;
-        st[i].module = mod[i]; st[i].pName = "main";
+        p->code[i].resize(len[i] / 4);
+        memcpy(p->code[i].data(), src[i], len[i]);
+        if (p->code[i][0] != 0x07230203) return bm::fail("not a SPIR-V shader");
     }
-    VkPipeline pipe = 0;
-    if (ok) {
-        VkPipelineVertexInputStateCreateInfo vi{VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO};
-        VkPipelineInputAssemblyStateCreateInfo ia{VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO};
-        ia.topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
-        VkPipelineViewportStateCreateInfo vp{VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO};
-        vp.viewportCount = vp.scissorCount = 1;
-        VkPipelineRasterizationStateCreateInfo rs{VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO};
-        rs.lineWidth = 1;
-        VkPipelineMultisampleStateCreateInfo ms{VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO};
-        ms.rasterizationSamples = VK_SAMPLE_COUNT_1_BIT;
-        VkPipelineColorBlendAttachmentState a{};
-        a.colorWriteMask = 15; a.blendEnable = blend != BM_BLEND_NONE;
-        a.srcColorBlendFactor = a.srcAlphaBlendFactor = VK_BLEND_FACTOR_ONE;
-        a.dstColorBlendFactor = a.dstAlphaBlendFactor = blend == BM_BLEND_ADD ? VK_BLEND_FACTOR_ONE : VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA;
-        VkPipelineColorBlendStateCreateInfo cb{VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO};
-        cb.attachmentCount = 1; cb.pAttachments = &a;
-        VkDynamicState dyn[] = {VK_DYNAMIC_STATE_VIEWPORT, VK_DYNAMIC_STATE_SCISSOR};
-        VkPipelineDynamicStateCreateInfo ds{VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO};
-        ds.dynamicStateCount = 2; ds.pDynamicStates = dyn;
-        const VkFormat f = to_format(fmt);
-        VkPipelineRenderingCreateInfo ri{VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO};
-        ri.colorAttachmentCount = 1; ri.pColorAttachmentFormats = &f;
-        VkGraphicsPipelineCreateInfo pi{VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO, &ri};
-        pi.stageCount = 2; pi.pStages = st; pi.pVertexInputState = &vi; pi.pInputAssemblyState = &ia;
-        pi.pViewportState = &vp; pi.pRasterizationState = &rs; pi.pMultisampleState = &ms;
-        pi.pColorBlendState = &cb; pi.pDynamicState = &ds; pi.layout = g_layout;
-        ok = check(vkCreateGraphicsPipelines(g_dev, 0, 1, &pi, nullptr, &pipe), "pipeline");
-    }
-    for (auto m : mod) if (m) vkDestroyShaderModule(g_dev, m, nullptr);
-    if (!ok) return -1;
-    g_pipes[g_next_id] = pipe;
+    p->fmt = fmt; p->blend = blend;
+    if (g_pipe_threads.empty())
+        for (unsigned i = 0, n = std::clamp(std::thread::hardware_concurrency() / 2, 1u, 6u); i < n; i++) g_pipe_threads.emplace_back(pipe_worker);
+    { std::lock_guard<std::mutex> l(g_pipe_lock); g_pipe_queue.push_back(p); }
+    g_pipe_work.notify_one();
+    g_pipes[g_next_id] = p;
     return g_next_id++;
+}
+int32_t bm_pipe_wait(int32_t id) {
+    auto it = g_pipes.find(id);
+    if (it == g_pipes.end()) return bm::fail("no such pipeline");
+    return finished(it->second) ? 0 : bm::fail(it->second->error);
 }
 void bm_pipe_free(int32_t id) {
     auto it = g_pipes.find(id);
     if (it == g_pipes.end()) return;
-    g_dead_pipes.push_back({g_frame_no, it->second});
+    if (VkPipeline p = finished(it->second)) g_dead_pipes.push_back({g_frame_no, p});
     g_pipes.erase(it);
 }
 
@@ -624,6 +688,8 @@ int32_t bm_pass(int32_t target, int32_t pipe, const int32_t *tex, size_t tn, con
     auto ti = g_tex.find(target);
     if (p == g_pipes.end() || (target && (ti == g_tex.end() || !ti->second.target)) || tn > BM_MAX_TEXTURES)
         return bm::fail("bad pass arguments");
+    const VkPipeline pipeline = finished(p->second);
+    if (!pipeline) return bm::fail(p->second->error);
     Tex &dst = target ? ti->second : g_swap_tex[g_image];
     Frame &f = cur();
     const VkDeviceSize bytes = std::max<size_t>(un * 4, 16), align = std::max<VkDeviceSize>(g_props.limits.minUniformBufferOffsetAlignment, 16);
@@ -668,7 +734,7 @@ int32_t bm_pass(int32_t target, int32_t pipe, const int32_t *tex, size_t tn, con
     if (x1 > x0 && y1 > y0 && w <= lim && h <= lim && x > -lim && y > -lim) {
         VkViewport vp{x, y, w, h, 0, 1};
         VkRect2D sc{{(int32_t)x0, (int32_t)y0}, {(uint32_t)(x1 + .999f) - (uint32_t)x0, (uint32_t)(y1 + .999f) - (uint32_t)y0}};
-        vkCmdBindPipeline(f.cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, p->second);
+        vkCmdBindPipeline(f.cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
         vkCmdBindDescriptorSets(f.cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, g_layout, 0, 1, &set, 1, &offset);
         vkCmdSetViewport(f.cmd, 0, 1, &vp);
         vkCmdSetScissor(f.cmd, 0, 1, &sc);
@@ -714,6 +780,7 @@ int32_t bm_frame_end(void) {
     pi.waitSemaphoreCount = 1; pi.pWaitSemaphores = &g_done[g_image];
     pi.swapchainCount = 1; pi.pSwapchains = &g_swap; pi.pImageIndices = &g_image;
     VkResult r = vkQueuePresentKHR(g_queue, &pi);
+    bm::picture_started();
     marker(VK_LATENCY_MARKER_PRESENT_END_NV);
     if (r == VK_ERROR_OUT_OF_DATE_KHR || r == VK_SUBOPTIMAL_KHR) g_swap_dirty = true;
     else if (!check(r, "present")) return -1;

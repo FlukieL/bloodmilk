@@ -65,7 +65,9 @@ fn run(args: bloodmilk.app.Args) -> u8 needs { std.sys.Fs, std.sys.Clock, std.sy
         say(message)
         return 4
     } }
+    lib.careful = args.check
     lib.scan()
+    lib.careful = true
     if args.check {
         let bad: u8 = 0
         for s in lib.scenes {

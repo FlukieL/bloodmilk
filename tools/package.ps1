@@ -10,6 +10,7 @@ Remove-Item $stage, $work -Recurse -Force -ErrorAction Ignore
 New-Item -ItemType Directory -Force "$stage\Bloodmilk\cache", "$stage\Bloodmilk\licenses", $dist | Out-Null
 
 # Compile every shader once, so the first start is instant.
+Remove-Item "$app\cache" -Recurse -Force -ErrorAction Ignore # it may hold old ones
 $check = Start-Process "$app\Bloodmilk.exe" -ArgumentList '--check', '--data', "`"$work`"" -PassThru -Wait
 if ($check.ExitCode) { throw "A shipped scene does not compile (exit $($check.ExitCode)). Run Bloodmilk.exe --check to see it." }
 
@@ -27,7 +28,9 @@ foreach ($dll in 'vcruntime140.dll', 'vcruntime140_1.dll', 'msvcp140.dll') {
     Copy-Item "$crt\$dll" "$to\tools"
     if ($dll -ne 'msvcp140.dll') { Copy-Item "$crt\$dll" $to }
 }
+New-Item -ItemType Directory -Force "$app\cache" | Out-Null
 Copy-Item "$work\cache\*.spv" "$to\cache"
+Copy-Item "$work\cache\*.spv" "$app\cache"
 Copy-Item "$Root\LICENSE" "$to\LICENSE.txt"
 Copy-Item "$Root\docs\SCENES.md" "$to\Making scenes and transitions.md"
 Copy-Item "$Root\packaging\licenses\*" "$to\licenses"

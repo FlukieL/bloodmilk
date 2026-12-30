@@ -37,8 +37,11 @@ void bm_tex_free(int32_t id);
 int32_t bm_tex_upload(int32_t id, const uint8_t *data, size_t len);
 int32_t bm_tex_upload_f32(int32_t id, const float *data, size_t count);
 
+// Returns at once and prepares the pipeline on other threads. A pass that needs it
+// sooner waits for it.
 int32_t bm_pipe_create(const uint8_t *vert, size_t vert_len, const uint8_t *frag, size_t frag_len,
                        int32_t fmt, int32_t blend);
+int32_t bm_pipe_wait(int32_t id); // 0 = usable, -1 = failed
 void bm_pipe_free(int32_t id);
 
 // 1 = drawing, 0 = nothing to draw to (minimised), <0 = device failure.
@@ -77,7 +80,8 @@ int32_t bm_browser_texture(int32_t slot);
 // ---- Text and images (text_image.cpp) --------------------------------------
 // Both return a texture id. Call between begin and end.
 int32_t bm_text_texture(const uint8_t *text, size_t len, const uint8_t *font, size_t font_len,
-                        float px, int32_t weight, int32_t italic, int32_t *w, int32_t *h);
+                        float px, int32_t weight, int32_t italic, float spacing, int32_t *w, int32_t *h);
+int32_t bm_fonts(uint8_t *out, size_t cap); // installed font families, newline separated, sorted
 // A dark card with a table on it. Lines are "key\tlabel", "# heading" or plain
 // text, and a line "---" starts the next column.
 int32_t bm_card_texture(const uint8_t *text, size_t len, float px, int32_t *w, int32_t *h);

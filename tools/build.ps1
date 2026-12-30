@@ -13,5 +13,11 @@ try {
 robocopy "$Root\assets" "$app\assets" /MIR /NJH /NJS /NP /NFL /NDL | Out-Null
 if ($LASTEXITCODE -ge 8) { throw 'copying assets failed' }
 Copy-Item "$Root\.tools\glslang\bin\glslang.exe" "$app\tools\glslang.exe" -Force
+# Compile the shaders now, so that the first start does not have to.
+$made = "$Root\build\shader-data"
+$check = Start-Process "$app\Bloodmilk.exe" '--check', '--data', "`"$made`"" -PassThru -Wait
+if ($check.ExitCode) { Write-Warning 'A scene does not compile. Run Bloodmilk.exe --check --data build/shader-data to see it.' }
+New-Item -ItemType Directory -Force "$app\cache" | Out-Null
+Copy-Item "$made\cache\*.spv" "$app\cache"
 $global:LASTEXITCODE = 0
 Write-Host "built $app\Bloodmilk.exe"

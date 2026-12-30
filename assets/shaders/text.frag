@@ -2,7 +2,7 @@
 // rgb, outline width px. extra2 = glow, colour mode (0 fixed, 1 scheme, 2 picture),
 // wobble, shimmer. extra3 = glow rgb. extra4 = shape to follow (0 straight,
 // 1 scene, 2 circle, 3 wave), width and height in pixels, distance from the line.
-// extra5 = x, y, radius, travel. extra6 = repeat, blend from curve tex 2 to 3, and
+// extra5 = x, y, radius, travel, or when straight the box in pixels. extra6 = repeat, blend from curve tex 2 to 3, and
 // whether each of the two exists.
 const int POINTS = 128;
 
@@ -57,8 +57,8 @@ bool along(out vec2 uv) {
 }
 void main() {
     vec2 size = vec2(textureSize(u_tex[0], 0)), px = 1.0 / size;
-    vec2 uv = v_uv;
-    if (u_extra[4].x > 0.5 && !along(uv)) { o_color = vec4(0.0); return; }
+    vec2 uv = (gl_FragCoord.xy - u_extra[5].xy) / u_extra[5].zw; // straight: only the part on screen is drawn
+    if (u_extra[4].x > 0.5 ? !along(uv) : any(greaterThan(abs(uv - 0.5), vec2(0.5)))) { o_color = vec4(0.0); return; }
     vec2 spot = uv;
     uv.y += sin(uv.x * 9.0 + TIME * 3.0) * 0.06 * u_extra[2].z * (0.3 + BASS);
     vec4 t = textureLod(u_tex[0], uv, 0.0);

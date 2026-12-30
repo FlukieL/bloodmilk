@@ -46,3 +46,7 @@ pre { white-space: pre-wrap; background: #0d0709; padding: 10px; border-radius: 
 .pin { width: 104px; padding: 3px 4px; font-size: 12px; } .item select { cursor: pointer; }
 .checks .swatch { display: inline-block; width: 44px; height: 12px; margin: 0; border-radius: 3px; vertical-align: middle; }
 #loud { width: 100%; }
+.font-now { text-align: left; font-size: 16px; }
+.font-box { margin: 4px 0 14px; padding: 10px; border: 1px solid var(--line); border-radius: 10px; } .font-box > small { display: inline-block; margin: 0 10px 0 0; color: var(--soft); }
+.fonts { max-height: 320px; overflow-y: auto; margin: 8px 0; } .fonts b { display: block; margin: 8px 4px 4px; color: var(--soft); font-size: 12px; }
+.fonts button { display: flex; justify-content: space-between; gap: 16px; width: 100%; margin-bottom: 3px; text-align: left; font-size: 17px; content-visibility: auto; contain-intrinsic-size: auto 36px; overflow: hidden; white-space: nowrap; } .fonts button.on { border-color: var(--hot); } .fonts small { color: var(--soft); font-size: 15px; overflow: hidden; text-overflow: ellipsis; }
