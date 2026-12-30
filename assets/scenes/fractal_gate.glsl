@@ -1,5 +1,6 @@
 // name: Fractal Gate
 // author: Bloodmilk
+// mood: Dark, epic
 // param: Fold 0.5
 // param: Speed 0.4
 vec2 shape(vec3 p) { // distance, colour

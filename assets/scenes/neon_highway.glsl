@@ -1,5 +1,6 @@
 // name: Neon Highway
 // author: Bloodmilk
+// mood: Night drive, retro
 // kind: scene
 // feedback: off
 // param: Speed 0.5

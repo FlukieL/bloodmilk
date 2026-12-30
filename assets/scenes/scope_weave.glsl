@@ -1,5 +1,6 @@
 // name: Scope Weave
 // author: Bloodmilk
+// mood: Electric, raw
 // kind: scene
 // param: Lines 0.5
 // param: Drift 0.5

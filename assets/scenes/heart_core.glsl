@@ -1,5 +1,6 @@
 // name: Heart Core
 // author: Bloodmilk
+// mood: Pulsing, dark
 // kind: scene
 // feedback: off
 // param: Spikes 0.5

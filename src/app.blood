@@ -297,7 +297,7 @@ pub fn App.send_full(mut a: App) needs { bloodmilk.native.Audio, bloodmilk.nativ
     let scenes: Vec<bloodmilk.panel.SceneInfo> = []
     for s in a.lib.scenes {
         scenes.push(bloodmilk.panel.SceneInfo {
-            id: s.id.clone(), name: s.name.clone(), author: s.author.clone(), kind: bloodmilk.panel.kind_name(s.kind),
+            id: s.id.clone(), name: s.name.clone(), author: s.author.clone(), mood: s.mood.clone(), kind: bloodmilk.panel.kind_name(s.kind),
             user: s.user, error: s.error.clone(), params: s.params.clone(),
         })
     }

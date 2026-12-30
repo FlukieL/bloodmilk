@@ -1,5 +1,6 @@
 // name: Jelly Drift
 // author: Bloodmilk
+// mood: Calm, dreamy
 // param: Number 0.5
 // param: Glow 0.5
 vec4 comp(vec2 uv) {

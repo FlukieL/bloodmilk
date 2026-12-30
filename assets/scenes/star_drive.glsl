@@ -1,5 +1,6 @@
 // name: Star Drive
 // author: Bloodmilk
+// mood: Fast, spacey
 // kind: scene
 // param: Speed 0.5
 // param: Streaks 0.6

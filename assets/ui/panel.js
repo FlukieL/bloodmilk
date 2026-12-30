@@ -110,9 +110,9 @@ function thumb(s) {
 }
 function rows() {
   const want = filter.trim().toLowerCase();
-  const found = ofKind('scene').filter(s => (s.name + ' ' + s.author).toLowerCase().includes(want));
+  const found = ofKind('scene').filter(s => (s.name + ' ' + s.mood + ' ' + s.author).toLowerCase().includes(want));
   return found.length ? found.map(s => el('div', { className: 'item', draggable: true, ondragstart: e => { drag = { id: s.id }; e.dataTransfer.effectAllowed = 'copy'; e.dataTransfer.setData('text/plain', s.id); }, ondragend: () => { drag = null; } },
-    el('button', { type: 'button', 'data-scene': s.id, title: 'Play', className: 'play ' + (s.error ? 'bad ' : '') + (s.id === live.scene ? 'on' : ''), onclick: () => send('play', { id: s.id }) }, thumb(s), el('span', {}, s.name, el('small', {}, s.user ? 'Yours' : s.author))),
+    el('button', { type: 'button', 'data-scene': s.id, title: s.author ? 'Play. Made by ' + s.author : 'Play', className: 'play ' + (s.error ? 'bad ' : '') + (s.id === live.scene ? 'on' : ''), onclick: () => send('play', { id: s.id }) }, thumb(s), el('span', {}, s.name, el('small', {}, s.user ? (s.mood ? 'Yours, ' + s.mood.toLowerCase() : 'Yours') : s.mood || s.author))),
     button('+', () => { place(s.id, Infinity); }, { title: 'Add to the playlist', className: 'quiet', 'aria-label': `Add ${s.name} to the playlist` }))) : [el('p', {}, 'No scene has that name.')];
 }
 function newDraft(p) { draft = { name: p.scenes.length ? p.name : '', scenes: [...p.scenes], pins: Object.fromEntries(p.pins.map(x => [x.scene, x.theme])), dirty: false }; }
@@ -186,7 +186,7 @@ const pages = {
     const scenes = ofKind('scene');
     return [el('div', { className: 'split' },
       el('section', { className: 'library' }, el('h2', {}, `Scenes (${scenes.length})`),
-        el('input', { type: 'text', id: 'find', placeholder: 'Find a scene', value: filter, spellcheck: false, 'aria-label': 'Find a scene', oninput: e => { filter = e.target.value; list.replaceChildren(...rows()); } }),
+        el('input', { type: 'text', id: 'find', placeholder: 'Find a scene or a mood', value: filter, spellcheck: false, 'aria-label': 'Find a scene', oninput: e => { filter = e.target.value; list.replaceChildren(...rows()); } }),
         list = el('div', { className: 'list', id: 'library' }, rows()), broken(scenes)),
       el('section', {}, el('h2', {}, 'Sliders for ' + (scenes.find(s => s.id === live.scene) || { name: 'this scene' }).name), sceneParams(live.scene), el('div', { id: 'builder' }, builder()),
         el('h2', {}, 'Add more'), el('p', {}, 'Drop a .glsl scene or transition file onto the picture window, or put it in one of these folders. Edits show up as soon as you save.'),
@@ -286,6 +286,16 @@ const pages = {
 
 // ---- The highlight in the left bar slides to the open section, and the page follows it ----
 let tabs = null, wasTab = '';
+// Drawn as lines in a 20 by 20 box.
+const ICONS = {
+  Scenes: 'M3 4H17V16H3ZM3 13 7.5 8.5 11 12 13 10 17 14M13.5 7H13.6', Playlists: 'M3 5H12M3 10H12M3 15H8M12 12.5 17 15 12 17.5Z', Keys: 'M2.5 5H17.5V15H2.5ZM6 8H6.1M10 8H10.1M14 8H14.1M6.5 12H13.5',
+  Colours: 'M10 2.5C12 6 15.5 8.5 15.5 12A5.5 5.5 0 0 1 4.5 12C4.5 8.5 8 6 10 2.5ZM10 14.5A2.5 2.5 0 0 0 12.5 12', Text: 'M4 6V4H16V6M10 4V16M7.5 16H12.5', Overlays: 'M10 3 17.5 7 10 11 2.5 7ZM2.5 10.5 10 14.5 17.5 10.5M2.5 13.5 10 17.5 17.5 13.5',
+  Events: 'M3 5H17V17H3ZM3 9H17M7 3V6M13 3V6M10 11V13.5H12', Audio: 'M3 8V12M6.5 5V15M10 2.5V17.5M13.5 6V14M17 8.5V11.5', Performance: 'M3.5 15A8 8 0 1 1 16.5 15M10 11 13.5 7', About: 'M10 2.5A7.5 7.5 0 1 1 9.99 2.5ZM10 9V14M10 6H10.1',
+};
+function icon(d) {
+  const make = (tag, props) => { const n = document.createElementNS('http://www.w3.org/2000/svg', tag); for (const [k, v] of Object.entries(props)) n.setAttribute(k, v); return n; };
+  const s = make('svg', { viewBox: '0 0 20 20', 'aria-hidden': 'true' }); s.append(make('path', { d })); return s;
+}
 const calm = matchMedia('(prefers-reduced-motion: reduce)');
 function moveHere() {
   const all = Object.keys(pages), b = tabs[all.indexOf(tab)], here = $('here'), to = { transform: `translateY(${b.offsetTop}px)`, height: b.offsetHeight + 'px' };
@@ -397,8 +407,8 @@ function draw() {
   page.scrollTop = at;
   if ($('library')) $('library').scrollTop = libraryAt;
   if (id && $(id)) $(id).focus();
-  if (!tabs) { tabs = Object.keys(pages).map(t => el('button', { type: 'button', role: 'tab', onclick: () => { tab = t; capture = ''; draw(); } }, t)); $('tabs').append(...tabs); }
-  Object.keys(pages).forEach((t, i) => { tabs[i].setAttribute('aria-selected', t === tab); if (t === 'About') tabs[i].textContent = ['available', 'staged'].includes(update.state) ? 'About (update)' : t; });
+  if (!tabs) { tabs = Object.keys(pages).map(t => el('button', { type: 'button', role: 'tab', title: t, 'aria-label': t, onclick: () => { tab = t; capture = ''; draw(); } }, icon(ICONS[t]), el('span', {}, t))); $('tabs').append(...tabs); }
+  Object.keys(pages).forEach((t, i) => { tabs[i].setAttribute('aria-selected', t === tab); if (t === 'About') tabs[i].lastChild.textContent = ['available', 'staged'].includes(update.state) ? 'About (update)' : t; });
   moveHere();
   $('auto').setAttribute('aria-pressed', S.auto);
 }

@@ -11,7 +11,7 @@ pub struct Command {
 }
 
 @derive(std.Json)
-pub struct SceneInfo { pub id: str, pub name: str, pub author: str, pub kind: str, pub user: bool, pub error: str, pub params: Vec<bloodmilk.scenes.Param> }
+pub struct SceneInfo { pub id: str, pub name: str, pub author: str, pub mood: str, pub kind: str, pub user: bool, pub error: str, pub params: Vec<bloodmilk.scenes.Param> }
 
 @derive(std.Json)
 pub struct Device { pub kind: i32, pub id: str, pub name: str }

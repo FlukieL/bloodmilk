@@ -1,5 +1,6 @@
 // name: Blood Tunnel
 // author: Bloodmilk
+// mood: Intense, hypnotic
 // kind: scene
 // param: Speed 0.5
 // param: Twist 0.5

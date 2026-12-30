@@ -1,5 +1,6 @@
 // name: Knot Dance
 // author: Bloodmilk
+// mood: Playful, flowing
 // param: Twists 0.4
 // param: Trail 0.6
 vec3 knot(float a) {

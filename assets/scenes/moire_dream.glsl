@@ -1,5 +1,6 @@
 // name: Moire Dream
 // author: Bloodmilk
+// mood: Trippy, hypnotic
 // param: Rings 0.5
 // param: Drift 0.5
 vec4 comp(vec2 uv) {

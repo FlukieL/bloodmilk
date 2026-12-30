@@ -1,5 +1,6 @@
 // name: Liquid Ink
 // author: Bloodmilk
+// mood: Smooth, moody
 // kind: scene
 // param: Flow 0.5
 // param: Ink 0.5

@@ -1,5 +1,6 @@
 // name: Spiral Galaxy
 // author: Bloodmilk
+// mood: Spacey, calm
 // param: Arms 0.4
 // param: Tilt 0.5
 vec4 comp(vec2 uv) {

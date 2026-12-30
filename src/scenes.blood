@@ -13,6 +13,8 @@ pub struct Scene {
     pub id: str
     pub name: str
     pub author: str
+    /// A word or two on how it feels, shown under the name.
+    pub mood: str
     pub kind: Kind
     pub feedback: bool
     pub params: Vec<Param>
@@ -47,7 +49,7 @@ fn after(line: str, key: str) -> Option<str> {
 /// Reads the `// key: value` lines at the top of a scene file.
 pub fn parse(id: str, path: str, user: bool, source: str) -> Scene {
     let s = Scene {
-        id: id.clone(), name: id.clone(), author: "", kind: .Scene, feedback: source.contains("vec4 warp("),
+        id: id.clone(), name: id.clone(), author: "", mood: "", kind: .Scene, feedback: source.contains("vec4 warp("),
         params: [], path: path.clone(), user, error: "", warp: 0, comp: 0, path_pipe: 0, stamp: 0,
     }
     if source.contains("vec3 transition(") { s.kind = .Transition }
@@ -56,6 +58,7 @@ pub fn parse(id: str, path: str, user: bool, source: str) -> Scene {
         if !line.starts_with("//") { break }
         if after(line, "name") is .Some(v) && v.len() > 0 { s.name = v.clone() }
         if after(line, "author") is .Some(v) { s.author = v.clone() }
+        if after(line, "mood") is .Some(v) { s.mood = v.clone() }
         if after(line, "kind") is .Some(v) {
             if v == "layer" { s.kind = .Layer }
             if v == "event" { s.kind = .Event }

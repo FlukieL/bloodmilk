@@ -64,7 +64,13 @@ try {
   ok('every scene has a small picture', await until(() => js(`document.querySelectorAll('#library .item').length === document.querySelectorAll('#library img').length`)));
   await js(`(() => { const f = document.getElementById('find'); f.value = 'neon'; f.dispatchEvent(new Event('input')); })()`);
   ok('find narrows the list', await js(`document.querySelectorAll('#library .item').length`) === 2);
-  await js(`filter = ''; draw()`);
+  await js(`(() => { const f = document.getElementById('find'); f.value = 'calm'; f.dispatchEvent(new Event('input')); })()`);
+  ok('a mood finds scenes', await js(`document.querySelectorAll('#library .item').length`) >= 3); await js(`filter = ''; draw()`);
+  ok('every scene shows its mood', await js(`full.scenes.filter(s => s.kind === 'scene' && !s.user).every(s => s.mood && document.querySelector('[data-scene=' + s.id + '] small').textContent === s.mood)`));
+  for (const [name, width, height] of [['small', 900, 640], ['narrow', 600, 640]]) { await cdp('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1.25, mobile: false }); await sleep(400); await picture('panel-' + name); ok(name + ' windows need no sideways scrolling', await js(`['page', 'tabs', 'library'].every(i => document.getElementById(i).scrollWidth <= document.getElementById(i).clientWidth) && [...document.querySelectorAll('#page input[type=range]')].every(n => n.offsetWidth > 150) && document.querySelector('.window').getBoundingClientRect().right <= innerWidth + 1`)); }
+  await cdp('Emulation.clearDeviceMetricsOverride'); await sleep(400);
+  ok('sliders are not too wide', await js(`[...document.querySelectorAll('input[type=range]')].every(n => n.offsetWidth <= 345)`), await js(`Math.max(...[...document.querySelectorAll('input[type=range]')].map(n => n.offsetWidth))`));
+  ok('every section has an icon', await js(`[...document.querySelectorAll('#tabs button')].every(b => b.querySelector('svg path') && b.textContent)`));
 
   // Real mouse drags. The browser hands us the drag data, and we drop it.
   await cdp('Input.setInterceptDrags', { enabled: true });

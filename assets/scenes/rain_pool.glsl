@@ -1,5 +1,6 @@
 // name: Rain Pool
 // author: Bloodmilk
+// mood: Calm, gentle
 // param: Drops 0.5
 // param: Ripple 0.5
 float water(vec2 p) {

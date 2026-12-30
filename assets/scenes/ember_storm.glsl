@@ -1,5 +1,6 @@
 // name: Ember Storm
 // author: Bloodmilk
+// mood: Fiery, wild
 // param: Embers 0.5
 // param: Wind 0.5
 vec4 warp(vec2 uv) {

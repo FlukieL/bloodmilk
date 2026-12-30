@@ -1,5 +1,6 @@
 // name: Lava Cells
 // author: Bloodmilk
+// mood: Mellow, retro
 // kind: scene
 // feedback: off
 // param: Blobs 0.6

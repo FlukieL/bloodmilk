@@ -1,5 +1,6 @@
 // name: Aurora Curtain
 // author: Bloodmilk
+// mood: Calm, drifting
 // param: Folds 0.5
 // param: Reach 0.6
 vec4 comp(vec2 uv) {

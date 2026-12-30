@@ -1,5 +1,6 @@
 // name: Plasma Veins
 // author: Bloodmilk
+// mood: Trippy, warm
 // kind: scene
 // feedback: off
 // param: Scale 0.4

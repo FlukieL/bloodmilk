@@ -1,5 +1,6 @@
 // name: Neon City
 // author: Bloodmilk
+// mood: Night drive, retro
 // param: Speed 0.4
 // param: Towers 0.6
 float tower(vec2 id) {
