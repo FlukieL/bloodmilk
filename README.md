@@ -107,6 +107,10 @@ Each playlist can keep one colour scheme, go through several, pick at random, or
 
 Under **Text**, set **Shape** to follow the scene, and the words bend around what is on screen, such as the edge of the record or the sun. A circle and a moving wave work in every scene. Straight text can run as a marquee: pick a direction under **Marquee**, then its speed, and whether it repeats without a break. A marquee also loops along a shape, at full size however long the text is. Click the font to search every font installed on the PC, each shown in its own letters. Turn on **Come and go** to have a text fade in for a while and leave again, such as one minute every five minutes.
 
+### Images and web pages
+
+Under **Overlays**, an image can follow a shape or run as a marquee in the same ways as text. To crop an image or a web page, hold the right mouse button on it. Drag an edge to pull it in or back out, or drag across the middle to draw round the part you want to keep.
+
 ### Second layer
 
 An extra visual on top of the scene, such as singing lips, needle meters or a neon frame, with its own sound. Under **Overlays**, press **Second layer**, pick a visual, then drag it where you want it. Its corners resize it and the round handle turns it.

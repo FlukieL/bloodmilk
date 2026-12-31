@@ -605,9 +605,9 @@ pub fn App.draw(mut a: App, w: i32, h: i32, dt: f32) needs { bloodmilk.native.Gp
     if !a.hide_browsers {
         for i in 0..a.set.browsers.len() { if a.set.browsers[i].on { a.stage.browser(i.to_i32(), a.set.browsers[i], beat) } }
     }
-    a.stage.keep_pictures(a.images.len())
+    a.stage.keep_pictures(a.images.len(), texts.len() + 1 + a.images.len())
     if !a.hide_text {
-        for i in 0..a.images.len() { if a.images[i].on { a.stage.picture(i, a.images[i], beat) } }
+        for i in 0..a.images.len() { if a.images[i].on { a.stage.picture(i, texts.len() + 1 + i, a.images[i], beat) } }
         for i in 0..texts.len() { if texts[i].on { a.stage.text(i, texts[i], 0, w, h, 1.0, beat) } }
     }
     let extra = texts.len()

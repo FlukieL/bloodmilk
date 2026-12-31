@@ -204,6 +204,15 @@ pub struct Image {
     pub crop: Vec<f32> = [0.0, 0.0, 0.0, 0.0]
     pub tint: f32 = 0.0
     pub pulse: f32 = 0.0
+    /// Shape and marquee, the same as for a text.
+    pub follow: str = ""
+    pub radius: f32 = 0.6
+    pub offset: f32 = 0.6
+    pub travel: f32 = 0.0
+    pub repeat: bool = false
+    pub scroll: str = ""
+    pub scroll_speed: f32 = 0.15
+    pub scroll_gap: f32 = 0.1
     pub timed: bool = false
     pub every: f32 = 300.0
     pub stay: f32 = 60.0
@@ -305,6 +314,14 @@ fn fix(x: f32, lo: f32, hi: f32) -> f32 {
 }
 
 /// Brings hand-edited or damaged values back into range.
+/// Always leaves a twentieth of the width and height.
+fn trim(mut crop: Vec<f32>) {
+    for i in 0..2 {
+        crop[i] = fix(crop[i], 0.0, 0.95)
+        crop[i + 2] = fix(crop[i + 2], 0.0, 0.95 - crop[i])
+    }
+}
+
 pub fn Settings.tidy(mut s: Settings) {
     s.output.width = clamp_i(s.output.width, 160, 8192)
     s.output.height = clamp_i(s.output.height, 90, 8192)
@@ -357,7 +374,12 @@ pub fn Settings.tidy(mut s: Settings) {
         m.stay = fix(m.stay, 1.0, 86400.0)
         m.fade = fix(m.fade, 0.0, 60.0)
         while m.crop.len() < 4 { m.crop.push(0.0) }
-        for c in mut m.crop { c = fix(c, 0.0, 0.49) }
+        m.radius = fix(m.radius, 0.05, 2.0)
+        m.offset = fix(m.offset, -4.0, 4.0)
+        m.travel = fix(m.travel, -2.0, 2.0)
+        m.scroll_speed = fix(m.scroll_speed, 0.0, 5.0)
+        m.scroll_gap = fix(m.scroll_gap, 0.0, 4.0)
+        trim(mut m.crop)
     }
     for t in mut s.texts {
         t.turn = fix(t.turn, -360.0, 360.0)
@@ -381,7 +403,7 @@ pub fn Settings.tidy(mut s: Settings) {
         b.scale = fix(b.scale, 0.01, 4.0)
         b.turn = fix(b.turn, -360.0, 360.0)
         while b.crop.len() < 4 { b.crop.push(0.0) }
-        for c in mut b.crop { c = fix(c, 0.0, 0.49) }
+        trim(mut b.crop)
     }
     for e in mut s.events {
         e.seconds = clamp_i(e.seconds, 1, 86400)
@@ -429,5 +451,5 @@ test "tidy repairs bad values" {
     let s = std.json.decode<Settings>("{\"perf\":{\"fps\":5,\"scale\":99},\"playlists\":[],\"browsers\":[{\"crop\":[2]}]}")?
     s.tidy()
     assert s.perf.fps == 10 && s.perf.scale == 2.0 && s.playlists.len() == 1
-    assert s.browsers[0].crop.len() == 4 && s.browsers[0].crop[0] < 0.5
+    assert s.browsers[0].crop.len() == 4 && s.browsers[0].crop[0] <= 0.95
 }
