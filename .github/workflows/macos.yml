@@ -1,9 +1,7 @@
 # Builds Bloodmilk for Apple silicon Macs. The result is kept with the run as an
-# artifact: nothing is released. Runs by hand, or when a push changes the app here.
+# artifact: nothing is released. Runs only by hand, for a release, and only once Luke has agreed.
 name: macOS
 on:
-  push:
-    branches: [macos-linux]
   workflow_dispatch:
 permissions:
   contents: read

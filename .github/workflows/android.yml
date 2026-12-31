@@ -1,9 +1,8 @@
 # Builds the Android app on a machine that has the Android tools already. The result
-# is kept with the run as an artifact: nothing is released.
+# is kept with the run as an artifact: nothing is released. Runs only by hand, for a
+# release, and only once Luke has agreed.
 name: Android
 on:
-  push:
-    branches: [macos-linux]
   workflow_dispatch:
 permissions:
   contents: read
