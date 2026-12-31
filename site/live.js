@@ -3,28 +3,30 @@
 // The passes are the ones in src/gfx.blood, and the numbers below are its uniform block.
 const RES = 0, TIME = 4, AUDIO = 8, SLOW = 12, BEAT = 16, PAL = 20, PARAM = 40, SEED = 48, EXTRA = 52, FLOATS = 84;
 
-// What the app would hear from a band at 118 beats a minute: the same values as src/analysis.blood, without any sound.
+// What the app would hear from a relaxed band at 92 beats a minute: the same values as src/analysis.blood, without any sound.
+// Levels swell instead of jumping, and only every second beat counts as one, so no scene gets restless.
 function band() {
   const at = hz => Math.log(hz / 35) / Math.log(16000 / 35), bump = (x, c, w) => Math.exp(-(((x - c) / w) ** 2)), ease = (a, b, rate, dt) => a + (b - a) * (1 - Math.exp(-rate * dt));
   const CHORDS = [[55, 220, 262, 330], [44, 175, 220, 262], [65, 196, 262, 330], [49, 196, 247, 294]], TUNE = [1, 2, 3, 2, 1, 3, 2, 3];
-  const s = { spectrum: new Float32Array(512), wave: new Float32Array(512), fast: [0, 0, 0, 0], slow: [.4, .4, .4, .4], beat: 0, beats: 0 };
-  let pos = 0, last = -1, time = 0;
+  const s = { spectrum: new Float32Array(512), wave: new Float32Array(512), fast: [.4, .4, .4, .4], slow: [.4, .4, .4, .4], beat: 0, beats: 0 };
+  let pos = 0, last = -1, time = 0, tone = 220, low = 110;
   s.update = dt => {
-    time += dt; pos += dt * 118 / 60;
-    const n = Math.floor(pos), b = pos - n, eighth = pos * 2 % 1, sixteenth = pos * 4 % 1, calm = n % 64 >= 48, full = calm ? .45 : 1; // sixteen quieter beats in every 64
-    const chord = CHORDS[Math.floor(n / 8) % 4], note = chord[TUNE[Math.floor(pos * 2) % 8]] * (Math.floor(pos / 4) % 2 ? 2 : 1);
-    const kick = Math.exp(-b * 5) * full, snare = n % 2 ? Math.exp(-b * 6) * full : 0, hat = Math.exp(-((pos * 2 + .5) % 1) * 5) * (.5 + .5 * full), bass = Math.exp(-eighth * 1.6) * (.6 + .4 * full), lead = Math.exp(-sixteenth * 1.2) * (.55 + .45 * Math.sin(pos * .4) ** 2);
+    time += dt; pos += dt * 92 / 60;
+    const n = Math.floor(pos), b = pos - n, main = n % 2 === 0, full = .8 + .2 * Math.sin(pos * Math.PI / 32); // louder and quieter over 64 beats
+    const chord = CHORDS[Math.floor(n / 8) % 4], note = chord[TUNE[n % 8]] * (n % 32 >= 16 ? 2 : 1);
+    const kick = Math.exp(-b * 3) * full * (main ? 1 : .35), snare = main ? 0 : Math.exp(-b * 4) * full, hat = Math.exp(-(pos * 2 % 1) * 2.5) * full, bass = Math.exp(-(pos % 2) * .7) * full, lead = Math.exp(-b * 1.2) * (.6 + .4 * Math.sin(pos * .2) ** 2);
+    tone = ease(tone, note, 2.5, dt); low = ease(low, chord[0] * 2, 4, dt); const [f0, f1] = s.fast;
     for (let i = 0; i < 512; i++) {
-      const x = (i + .5) / 512, grit = .55 + .45 * Math.sin(i * 12.9898 + Math.floor(time * 24) * 7.7) * Math.sin(i * 4.1 + time * 9);
-      let v = kick * bump(x, .08, .07) + .75 * bass * (bump(x, at(chord[0] * 2), .025) + .5 * bump(x, at(chord[0] * 4), .02)) + grit * (.7 * snare * bump(x, .62, .22) + .6 * hat * bump(x, .88, .1) + .1);
-      for (let h = 1; h < 5; h++) v += lead * .8 / h * bump(x, at(note * h), .012);
-      for (let c = 1; c < 4; c++) v += .3 * bump(x, at(chord[c]), .012) + .16 * bump(x, at(chord[c] * 2), .01);
-      v = Math.min(v, 1) ** .8; s.spectrum[i] = ease(s.spectrum[i], v, v > s.spectrum[i] ? 40 : 9, dt);
+      const x = (i + .5) / 512, grain = .72 + .28 * Math.sin(i * .37 + time * 1.3) * Math.sin(i * .113 - time * .9);
+      let v = .9 * kick * bump(x, .08, .07) + .7 * bass * (bump(x, at(chord[0] * 2), .03) + .5 * bump(x, at(chord[0] * 4), .025)) + grain * (.4 * snare * bump(x, .62, .22) + .35 * hat * bump(x, .88, .1) + .12);
+      for (let h = 1; h < 5; h++) v += lead * .65 / h * bump(x, at(note * h), .016);
+      for (let c = 1; c < 4; c++) v += .34 * bump(x, at(chord[c]), .016) + .18 * bump(x, at(chord[c] * 2), .014);
+      v = Math.min(v, 1) ** .8; s.spectrum[i] = ease(s.spectrum[i], v, v > s.spectrum[i] ? 14 : 4, dt);
       const t = i / 24000, w = f => Math.sin(6.28318 * f * t);
-      s.wave[i] = Math.max(-1, Math.min(1, .75 * kick * w(52) + .4 * bass * w(chord[0] * 2) + .3 * lead * (w(note) + .4 * w(note * 2)) + .12 * w(chord[2] * 2) + .25 * snare * (grit - .5)));
+      s.wave[i] = Math.max(-1, Math.min(1, .55 * f0 * w(52) + .3 * w(low) + .4 * f1 * (w(tone) + .4 * w(tone * 2))));
     }
-    [.2 + 1.05 * kick + .3 * bass, .25 + .5 * lead + .4 * snare, .18 + .65 * hat + .5 * snare, .25 + .55 * kick + .25 * snare + .15 * lead].forEach((v, i) => { s.fast[i] = ease(s.fast[i], v, v > s.fast[i] ? 45 : 10, dt); s.slow[i] = ease(s.slow[i], v, 1.6, dt); });
-    s.beat *= Math.exp(-6 * dt); if (n !== last) { last = n; s.beat = calm && n % 2 ? s.beat : 1; s.beats++; }
+    [.22 + .95 * kick + .25 * bass, .28 + .4 * lead + .25 * snare, .22 + .4 * hat + .3 * snare, .28 + .45 * kick + .15 * snare + .15 * lead].forEach((v, i) => { s.fast[i] = ease(s.fast[i], v, v > s.fast[i] ? 18 : 5, dt); s.slow[i] = ease(s.slow[i], v, 1.2, dt); });
+    s.beat *= Math.exp(-4.5 * dt); if (n !== last) { last = n; if (main) { s.beat = .8; s.beats++; } }
   };
   for (let i = 0; i < 90; i++) s.update(1 / 60);
   return s;
