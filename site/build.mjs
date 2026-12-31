@@ -46,7 +46,7 @@ for (const s of scenes) for (const f of [`site/pictures/${s.id}.jpg`, `assets/ui
 // ---- The pages ----
 const svg = d => `<svg viewBox="0 0 20 20" aria-hidden="true"><path d="${d}"/></svg>`;
 const START = scenes.find(s => s.id === 'neon_highway') || scenes[0];
-const stage = `<div class="stage" title="Double-click for full screen"><img src="pictures/${START.id}.jpg" width="1280" height="720" alt="The ${START.name} scene"></div>`;
+const stage = `<div class="stage"><img src="pictures/${START.id}.jpg" width="1280" height="720" alt="The ${START.name} scene"></div>`;
 const tags = [...new Set(scenes.flatMap(s => s.tags))].sort();
 const get = `<a class="button main big" href="${GET}">${svg(icons.Download)}Download for Windows</a>`;
 const PAGES = {
@@ -93,7 +93,7 @@ const site = head('Bloodmilk, a music visualiser for Windows', `<meta name="desc
 <main id="page">
 ${body}
 </main>
-<footer><span id="stats">${scenes.length} scenes, ${schemes.length} colour schemes</span><span><button type="button" id="motion" class="quiet" hidden>Stop the motion</button> <a href="${REPO}">GitHub</a></span></footer>
+<footer><span id="stats">${scenes.length} scenes, ${schemes.length} colour schemes</span><span><button type="button" id="motion" class="quiet" hidden>Stop the motion</button> <a href="${REPO}">GitHub</a>   Made by <a href="https://links.lukeharper.co.uk" target="_blank" rel="noopener">FlukieL</a></span></footer>
 <canvas id="pour" aria-hidden="true"></canvas>
 <div id="moo" role="status"></div>
 </body>

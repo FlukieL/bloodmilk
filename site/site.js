@@ -26,10 +26,11 @@ function go() {
 
 // ---- The scenes in motion, see live.js. The pictures stay below, for browsers that cannot do it ----
 let live = null, moving = false; const canvas = el('canvas', { className: 'live', 'aria-hidden': 'true' });
-function settle() { const s = all('.stage').find(s => s.offsetParent); if (s && canvas.parentNode !== s) s.append(canvas); if (live) live.wake(); } // one canvas serves both pages
+function settle() { const s = document.fullscreenElement || all('.stage').find(s => s.offsetParent); if (s && canvas.parentNode !== s) s.append(canvas); if (live) live.wake(); } // one canvas serves both pages
 function move(on) {
   if (on && !live) { settle(); live = makeLive(canvas, given); if (live) live.colours(SCHEMES[scheme].colors); }
   moving = on && !!live; due = EVERY(); count();
+  document.body.classList.toggle('moving', moving);
   $('motion').textContent = moving ? 'Stop the motion' : 'Start the motion';
   $('how').textContent = moving ? 'Drawn live by your graphics card, to made-up music. In Bloodmilk it moves with your own.' : 'In Bloodmilk it moves with your music.';
   if (moving) act(plays()[current]); else { canvas.classList.remove('on'); if (live) live.stop(); }
@@ -43,6 +44,25 @@ async function act(b) {
   setTimeout(() => { if (mine === turn && moving) live.ready(near(1).dataset.scene); }, 2500);
 }
 
+// ---- The controls over the picture. They fade when the mouse rests, and a tap brings them up on a phone ----
+const ICON = { back: 'M12.5 4.5 7 10 12.5 15.5', next: 'M7.5 4.5 13 10 7.5 15.5', tint: 'M10 2.8C7 6.7 5 9.2 5 12A5 5 0 0 0 15 12C15 9.2 13 6.7 10 2.8Z', full: 'M3.5 7.5V3.5H7.5M12.5 3.5H16.5V7.5M16.5 12.5V16.5H12.5M7.5 16.5H3.5V12.5', less: 'M7.5 3.5V7.5H3.5M16.5 7.5H12.5V3.5M12.5 16.5V12.5H16.5M3.5 12.5H7.5V16.5' };
+const whole = s => document.fullscreenElement ? document.exitFullscreen() : s.requestFullscreen && s.requestFullscreen().catch(() => {}); // a browser may refuse
+function controls(s) {
+  const face = (b, icon, label) => { b.innerHTML = `<svg viewBox="0 0 20 20" aria-hidden="true"><path d="${ICON[icon]}"/></svg>`; b.title = label; b.setAttribute('aria-label', label); };
+  const button = (icon, label, run) => { const b = el('button', { type: 'button', onclick: run }); face(b, icon, label); return b; };
+  let rest = 0; const awake = (on = true) => { clearTimeout(rest); s.classList.toggle('awake', on); if (on) rest = setTimeout(() => { if (inks.hidden && !bar.matches(':hover')) s.classList.remove('awake'); else awake(); }, 2500); };
+  const open = on => { inks.hidden = !on; tint.setAttribute('aria-expanded', on); };
+  const inks = el('div', { className: 'inks', role: 'group', 'aria-label': 'Colour schemes', hidden: true }, SCHEMES.map((c, i) => { const b = el('button', { type: 'button', title: c.name, 'aria-label': c.name, 'data-ink': i, onclick: () => wear(i) }); b.style.background = `conic-gradient(${[...c.colors, c.colors[0]].join(', ')})`; return b; }));
+  const tint = button('tint', 'Change the colours', () => open(inks.hidden)), full = button('full', 'Full screen', () => whole(s)); tint.className = 'tint'; tint.setAttribute('aria-expanded', 'false'); full.hidden = !document.fullscreenEnabled;
+  const bar = el('div', { className: 'over' }, inks, el('div', { className: 'keys' }, button('back', 'Previous scene', () => step(-1)), button('next', 'Next scene', () => step(1)), el('b', { className: 'caption' }, $('scene').textContent), tint, full));
+  s.append(bar); bar.ondblclick = e => e.stopPropagation(); s.ondblclick = () => whole(s);
+  s.addEventListener('pointermove', e => { if (e.pointerType === 'mouse') awake(); });
+  s.addEventListener('pointerleave', e => { if (e.pointerType === 'mouse') { open(false); awake(false); } });
+  s.addEventListener('click', e => { if (bar.contains(e.target)) awake(); else if (!inks.hidden) open(false); else if (e.pointerType !== 'mouse') awake(!s.classList.contains('awake')); });
+  s.addEventListener('keydown', e => { if (e.key === 'Escape' && !inks.hidden) { open(false); tint.focus(); } });
+  document.addEventListener('fullscreenchange', () => { const on = document.fullscreenElement === s; face(full, on ? 'less' : 'full', on ? 'Leave full screen' : 'Full screen'); });
+}
+
 // ---- The picture ----
 let current = 0, due = 7, turn = 0;
 const plays = () => all('.play'), shown = () => { const s = plays().filter(b => !b.closest('.item').hidden); return s.length ? s : plays(); };
@@ -50,7 +70,7 @@ async function show(b) {
   const mine = ++turn, id = b.dataset.scene, name = b.dataset.name, src = `pictures/${id}.jpg`, ready = new Image();
   current = plays().indexOf(b); due = EVERY();
   plays().forEach(p => p.classList.toggle('on', p === b));
-  $('scene').textContent = name; all('.on-screen').forEach(n => { n.textContent = name; }); count();
+  $('scene').textContent = name; all('.on-screen, .caption').forEach(n => { n.textContent = name; }); count();
   if (moving) act(b);
   ready.src = src; try { await ready.decode(); } catch { return; }
   if (mine !== turn) return; // another scene was asked for meanwhile
@@ -83,7 +103,7 @@ function dress() {
   for (const [k, v] of Object.entries(c)) style.setProperty('--' + k, v);
   style.colorScheme = dark ? 'dark' : 'light'; document.body.classList.toggle('light', !dark);
   document.querySelector('meta[name=theme-color]').content = c.panel; if (live) live.colours(SCHEMES[scheme].colors);
-  all('[data-scheme]').forEach((b, i) => b.setAttribute('aria-pressed', i === scheme));
+  all('[data-scheme]').forEach((b, i) => b.setAttribute('aria-pressed', i === scheme)); all('[data-ink]').forEach(b => b.setAttribute('aria-pressed', +b.dataset.ink === scheme));
 }
 const night = matchMedia('(prefers-color-scheme: dark)');
 function wear(n) { scheme = (n + SCHEMES.length) % SCHEMES.length; kept.set('scheme', SCHEMES[scheme].name); dress(); }
@@ -92,6 +112,7 @@ function begin() {
   document.documentElement.classList.add('js');
   $('mode').value = ['dark', 'light'].includes(kept.get('mode')) ? kept.get('mode') : 'system';
   scheme = Math.max(0, SCHEMES.findIndex(s => s.name === kept.get('scheme')));
+  all('.stage').forEach(controls);
   document.documentElement.style.transition = 'none'; dress(); setTimeout(() => { document.documentElement.style.transition = ''; }, 100);
   all('[data-scheme]').forEach((b, i) => { const c = SCHEMES[i].colors; b.querySelector('.swatch').style.background = `linear-gradient(90deg, ${c.join(', ')})`; b.onclick = () => wear(i); });
   $('mode').onchange = () => { kept.set('mode', $('mode').value); dress(); };
@@ -105,7 +126,6 @@ function begin() {
   back.onclick = () => { fly(back, -1); step(-1); }; next.onclick = () => { fly(next, 1); step(1); };
   back.setAttribute('aria-label', 'Previous scene'); next.setAttribute('aria-label', 'Next scene');
   $('auto').onclick = () => setAuto(!S.auto); $('brand').onclick = pour;
-  all('.stage').forEach(s => { s.ondblclick = () => document.fullscreenElement ? document.exitFullscreen() : s.requestFullscreen && s.requestFullscreen(); });
   showAuto(); count();
   setInterval(() => { if (!S.auto || document.hidden) return; if (--due <= 0) step(1); else count(); }, 1000);
 
