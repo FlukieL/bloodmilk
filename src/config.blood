@@ -187,6 +187,11 @@ pub struct Browser {
     pub pulse: f32 = 0.0
     /// Degrees, clockwise.
     pub turn: f32 = 0.0
+    /// Come and go, the same as for a text. The page stays loaded in between.
+    pub timed: bool = false
+    pub every: f32 = 300.0
+    pub stay: f32 = 60.0
+    pub fade: f32 = 2.0
 }
 
 /// A picture file over the visuals. The background settings are the ones in Browser.
@@ -417,6 +422,9 @@ pub fn Settings.tidy(mut s: Settings) {
         b.turn = fix(b.turn, -360.0, 360.0)
         while b.crop.len() < 4 { b.crop.push(0.0) }
         trim(mut b.crop)
+        b.every = fix(b.every, 1.0, 86400.0)
+        b.stay = fix(b.stay, 1.0, 86400.0)
+        b.fade = fix(b.fade, 0.0, 60.0)
     }
     for e in mut s.events {
         e.seconds = clamp_i(e.seconds, 1, 86400)
@@ -483,8 +491,8 @@ test "older settings get the Default playlist once and keep playing their own" {
 }
 
 test "tidy repairs bad values" {
-    let s = std.json.decode<Settings>("{\"perf\":{\"fps\":5,\"scale\":99},\"playlists\":[],\"browsers\":[{\"crop\":[2]}]}")?
+    let s = std.json.decode<Settings>("{\"perf\":{\"fps\":5,\"scale\":99},\"playlists\":[],\"browsers\":[{\"crop\":[2],\"every\":0}]}")?
     s.tidy()
     assert s.perf.fps == 10 && s.perf.scale == 2.0 && s.playlists.len() == 2
-    assert s.browsers[0].crop.len() == 4 && s.browsers[0].crop[0] <= 0.95
+    assert s.browsers[0].crop.len() == 4 && s.browsers[0].crop[0] <= 0.95 && s.browsers[0].every == 1.0
 }

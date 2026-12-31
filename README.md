@@ -14,7 +14,7 @@ This is an alpha version. Expect rough edges.
 - Reacts to any output or input device, with beat detection. A second layer can react to its own input, such as a microphone.
 - 10 colour schemes that apply to every scene, plus your own and random ones.
 - Text, images and web pages on top, arranged with the mouse on a live preview: drag, resize and turn. Images and pages can be see-through, or lose a coloured, dark or light background.
-- Text can follow a circle, a wave or the shapes in a scene, scroll as a marquee, and come and go.
+- Text and images can follow a circle, a wave or the shapes in a scene, scroll as a marquee, and come and go. Web pages can come and go too.
 - Playlists with shuffle, timing, changes on the beat, and tags that fill them for you.
 - Events by date, by time or by key: New Year fireworks with a countdown, birthdays, snow, hearts.
 - Runs at your display's own frame rate, with render size, automatic quality, sharpening, and NVIDIA Reflex where the card has it.
@@ -109,7 +109,7 @@ Under **Text**, set **Shape** to follow the scene, and the words bend around wha
 
 ### Images and web pages
 
-Under **Overlays**, an image can follow a shape or run as a marquee in the same ways as text. To crop an image or a web page, hold the right mouse button on it. Drag an edge to pull it in or back out, or drag across the middle to draw round the part you want to keep.
+Under **Overlays**, an image can follow a shape or run as a marquee in the same ways as text. To crop an image or a web page, hold the right mouse button on it. Drag an edge to pull it in or back out, or drag across the middle to draw round the part you want to keep. **Come and go** works for both, as it does for text. A web page keeps running while it is away, and so does its sound unless you mute it.
 
 ### Second layer
 

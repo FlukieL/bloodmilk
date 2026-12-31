@@ -90,6 +90,8 @@ try {
   ok('text shape settings show', await js(`document.body.textContent.includes('Repeat without a break')`));
   await press('Add a web page'); await js(`S.browsers[0].url = '${pathToFileURL(join(root, 'tests/pages/green.html')).href}'; S.browsers[0].turn = 45; S.browsers[0].scale = .3; S.browsers[0].x = .8; S.browsers[0].y = .3; again()`);
   ok('a web page shows, turned', await until(async () => near(await at(.75, .2), 0, 255, 0, 60) && !near(await at(.67, .4), 0, 255, 0, 90), 15000), await at(.75, .2)); await picture('page');
+  const shows = async () => near(await at(.75, .2), 0, 255, 0, 60); await js(`Object.assign(S.browsers[0], { timed: true, every: 6, stay: 2.5, fade: 0 }); openCards.add('pagetime'); again()`); await sleep(400); await picture('page-timed');
+  ok('a web page comes and goes', await until(shows, 8000) && await until(async () => !await shows(), 8000) && await until(shows, 9000)); await js(`S.browsers[0].timed = false; again()`); ok('and stays when that is off', await until(shows) && (await sleep(3500), await shows()));
   // The second layer is arranged the same way. The meters are bright and solid, so they are easy to find.
   const kept = await js(`JSON.stringify([S.texts, S.browsers, S.images])`); await js(`S.texts = []; S.browsers = []; S.images = []; S.audio.layer.kind = 0; again()`); await press('Second layer'); await js(`S.layer.additive = false; S.layer.opacity = 1; S.layer.scene = 'layer_meters'; again()`);
   const lamp = async (x, y) => { const c = await at(x, y); return Math.min(...c) > 90; };

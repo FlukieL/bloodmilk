@@ -76,6 +76,9 @@ pub struct App {
     pub timers: Vec<Timer> = []
     pub images: Vec<bloodmilk.config.Image> = []
     pub image_timers: Vec<Timer> = []
+    /// The same for web pages.
+    pub pages: Vec<bloodmilk.config.Browser> = []
+    pub page_timers: Vec<Timer> = []
     /// The image that the next dropped or chosen picture replaces, or -1 to add one.
     pub replacing: i64 = -1
     pub title: str = ""
@@ -562,6 +565,16 @@ priv fn App.time_texts(mut a: App, dt: f32) {
         if seen <= 0.0 { pictures[i].on = false }
     }
     a.images = move pictures
+    let pages = a.set.browsers.clone()
+    a.page_timers.truncate(pages.len())
+    while a.page_timers.len() < pages.len() { a.page_timers.push(Timer {}) }
+    for i in 0..pages.len() {
+        let b = pages[i].clone()
+        let seen = a.page_timers[i].seen(b.on, b.timed, b.every, b.stay, b.fade, dt)
+        pages[i].opacity *= seen
+        if seen <= 0.0 { pages[i].on = false }
+    }
+    a.pages = move pages
 }
 
 /// The scene, resolution and frame rate, for the title bar.
@@ -641,7 +654,7 @@ pub fn App.draw(mut a: App, w: i32, h: i32, dt: f32) needs { bloodmilk.native.Gp
 
     let beat = a.main.beat
     if !a.hide_browsers {
-        for i in 0..a.set.browsers.len() { if a.set.browsers[i].on { a.stage.browser(i.to_i32(), a.set.browsers[i], beat) } }
+        for i in 0..a.pages.len() { if a.pages[i].on { a.stage.browser(i.to_i32(), a.pages[i], beat) } }
     }
     a.stage.keep_pictures(a.images.len(), texts.len() + 1 + a.images.len())
     if !a.hide_text {

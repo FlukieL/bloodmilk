@@ -432,7 +432,7 @@ const cropping = (key, o) => { // a twentieth always stays
   return card(key + 'crop', 'Crop', o.crop.some(v => v) ? 'on' : '', el('p', { className: 'tip' }, 'Or hold the right mouse button on it: drag an edge, or draw round the part to keep.'), ['left', 'top', 'right', 'bottom'].map((n, k) => percent('Crop ' + n, c, k, 0, .95)),
     o.crop.some(v => v) && button('Show all of it again', () => { remember(); o.crop = [0, 0, 0, 0]; again(); }, { className: 'quiet' }));
 };
-const comeAndGo = (key, t) => card(key + 'time', 'Come and go', t.timed ? 'on' : '', check('Come and go', t, 'timed', 'Fades in for a while, then leaves until next time.', draw), t.timed && [duration('Appears every', t, 'every', 'Counts from now. Changing a time starts it again.'), duration('Stays for', t, 'stay'), range('Fade', t, 'fade', 0, 10, 0.5, null, v => (+v).toFixed(1) + ' s')]);
+const comeAndGo = (key, t, note) => card(key + 'time', 'Come and go', t.timed ? 'on' : '', check('Come and go', t, 'timed', 'Fades in for a while, then leaves until next time.', draw), t.timed && [duration('Appears every', t, 'every', 'Counts from now. Changing a time starts it again.'), duration('Stays for', t, 'stay'), range('Fade', t, 'fade', 0, 10, 0.5, null, v => (+v).toFixed(1) + ' s'), note && el('p', { className: 'tip' }, note)]);
 // Nine places, a little in from the edges.
 function places(s) {
   const o = itemOf(s), go = (x, y) => { remember(); const A = wideness(), [w, h] = extent(boxOf(s), o.turn), at = (n, size, full) => n === 1 ? .5 : (n ? full - size / 2 - .04 : size / 2 + .04) / full; o.x = tidyShare(at(x, w, A)); o.y = tidyShare(at(y, h, 1)); again(); };
@@ -464,7 +464,7 @@ const pageFields = (b, i, key) => [
   text('Name', b, 'name', null, { then: draw }), text('Address', b, 'url', 'Starts with https://, http:// or file:///', { placeholder: 'https://' }), percent('Width on screen', b, 'scale', 0.05, 2), seeThrough(b), cropping(key, b),
   card(key + 'page', 'The page itself', `${b.width} × ${b.height}`, number('Page width', b, 'width', 16, 4096), number('Page height', b, 'height', 16, 4096), range('Frames per second', b, 'fps', 1, 60, 1), check('Mute the page', b, 'muted')),
   card(key + 'music', 'Music and colours', '', percent('Pulse on beats', b, 'pulse'), percent('Blend into scheme', b, 'tint')),
-  card(key + 'place', 'Exact place', '', places({ kind: 'page', i }), percent('Across', b, 'x'), percent('Down', b, 'y'), degrees(b))];
+  card(key + 'place', 'Exact place', '', places({ kind: 'page', i }), percent('Across', b, 'x'), percent('Down', b, 'y'), degrees(b)), comeAndGo(key, b, 'The page keeps running while it is away, and so does its sound unless you mute it.')];
 // The second layer's visuals, each with a small picture.
 const visuals = () => el('div', { className: 'visuals', role: 'group', ariaLabel: 'Visual' }, ofKind('layer').map(s => el('button', { type: 'button', 'aria-pressed': s.id === S.layer.scene, title: s.name, onclick: () => { S.layer.scene = s.id; S.layer.additive = !s.solid; again(); } },
   el('span', { className: 'thumb' }, !s.user && el('img', { src: `thumbs/${s.id}.jpg`, alt: '', draggable: false, onerror: e => e.target.remove() })), el('span', {}, s.name))));
