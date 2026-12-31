@@ -81,6 +81,10 @@ pub struct Live {
 @derive(std.Json)
 pub struct Size { pub w: f32, pub h: f32, pub failed: bool = false }
 
+/// For the touch controls over the picture, in Controls.java. Sent when something in it changes.
+@derive(std.Json)
+pub struct Now { pub t: str = "now", pub scene: str, pub auto: bool, pub colors: Vec<str> }
+
 @derive(std.Json)
 pub struct Note { pub t: str = "note", pub text: str }
 
@@ -89,4 +93,9 @@ pub struct UpdateNote { pub t: str = "update", pub state: str, pub offer: Option
 
 pub fn kind_name(k: bloodmilk.scenes.Kind) -> str {
     match k { .Scene => "scene", .Layer => "layer", .Event => "event", .Transition => "transition" }
+}
+
+test "the touch controls know their message by how it starts" {
+    // MainActivity.java looks for this.
+    assert std.json.encode(Now { scene: "A", auto: true, colors: ["#ffffff"] }) == "{\"t\":\"now\",\"scene\":\"A\",\"auto\":true,\"colors\":[\"#ffffff\"]}"
 }

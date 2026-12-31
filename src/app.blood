@@ -57,6 +57,8 @@ pub struct App {
     pub scale: f32 = 1.0
     /// On a phone, where the settings cover the whole picture.
     pub touch: bool = false
+    /// What the touch controls were last told.
+    pub told: str = ""
     pub gpu_slow: i32 = 0
     pub gpu_easy: i32 = 0
     pub fps: f32 = 0.0
@@ -386,6 +388,15 @@ pub fn App.send_live(a: App) needs { bloodmilk.native.Audio, bloodmilk.native.Gp
         main_state: bloodmilk.native.Audio.state(0), layer_state: bloodmilk.native.Audio.state(1), loud: a.side.loud, layer_shown: a.layer_shown,
         beat: a.main.beat, bpm: a.main.bpm, event: a.event_name.clone(), upcoming: a.upcoming.clone(), upcoming_in: a.upcoming_in, words, pictures, texts_hidden: a.hide_text, pages_hidden: a.hide_browsers,
     }))
+}
+
+/// Tells the touch controls what is on, when that changes.
+pub fn App.send_now(mut a: App) needs { bloodmilk.native.Host } {
+    let scene = if a.lib.index(a.showing()) is .Some(i) { a.lib.scenes[i].name.clone() } else { "" }
+    let s = std.json.encode(bloodmilk.panel.Now { scene, auto: a.set.auto, colors: a.scheme().colors.clone() })
+    if s == a.told { return }
+    bloodmilk.native.Host.send(s)
+    a.told = s
 }
 
 pub fn App.start_event(mut a: App, i: i64) needs { bloodmilk.native.Gpu } {
@@ -827,7 +838,7 @@ pub fn App.key(mut a: App, k: str, again: bool) needs { std.sys.Fs, bloodmilk.na
 pub fn App.welcome(mut a: App, touch: bool) {
     a.hud_left = 8.0
     if touch {
-        a.hud = "Press and hold to open the settings"
+        a.hud = "Tap the picture for the controls"
         return
     }
     let key = ""
@@ -894,7 +905,7 @@ priv fn App.cards(mut a: App, dt: f32) needs { bloodmilk.native.Gpu } {
     if a.hud_left > 0.0 {
         a.hud_left -= dt
         let text = a.hud.clone()
-        a.stage.card(0, text, 0.9, std.f32.clamp(a.hud_left / 0.4, 0.0, 1.0))
+        a.stage.card(0, text, if a.touch { 0.76 } else { 0.9 }, std.f32.clamp(a.hud_left / 0.4, 0.0, 1.0))
     }
     if a.help {
         let names: Vec<str> = []
@@ -945,6 +956,7 @@ pub fn App.command(mut a: App, json: str) needs { std.sys.Fs, bloodmilk.native.A
                 }
             }
         }
+        "do" => { a.perform(c.id) } // an action from src/keys.blood
         "next" => { a.step(1) }
         "prev" => { a.step(-1) }
         "play" => { a.go(c.id, false) }
@@ -967,7 +979,10 @@ pub fn App.command(mut a: App, json: str) needs { std.sys.Fs, bloodmilk.native.A
         } }
         "reset" => {
             let fresh = bloodmilk.config.Settings {}
-            if a.touch { fresh.perf.suit_phone() }
+            if a.touch {
+                fresh.perf.suit_phone()
+                fresh.audio.suit_phone()
+            }
             a.apply(move fresh, false)
             a.touch()
             a.send_full()

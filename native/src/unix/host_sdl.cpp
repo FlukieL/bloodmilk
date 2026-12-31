@@ -50,6 +50,9 @@ void click(const SDL_MouseButtonEvent &b) {
     if (!first && gap < SDL_MS_TO_NS(30)) return;
     t = b.timestamp;
     if (b.button == SDL_BUTTON_RIGHT && !b.down) bm::post_event('K', "RightClick");
+#ifdef __ANDROID__
+    return; // a finger counts as a left click too, but taps are for the controls in Controls.java
+#endif
     if (b.button != SDL_BUTTON_LEFT || !b.down) return;
     if (!first && gap < SDL_MS_TO_NS(500) && SDL_fabsf(b.x - x) + SDL_fabsf(b.y - y) < 12) { bm::post_event('K', "DoubleClick"); t = 0; }
     x = b.x; y = b.y;

@@ -61,13 +61,13 @@ The app is signed with a test key that your PC makes. Android only updates an ap
 
 | | macOS | Linux | Android |
 | --- | --- | --- | --- |
-| Sound of other programs | Yes, after you allow it | Yes | Only from apps that permit it. Many music apps do not, so choose the microphone. |
+| Sound of other programs | Yes, after you allow it | Yes | The microphone to begin with. Other apps can be chosen, but Android then asks to share the screen at each start, and many music apps refuse. |
 | Browser overlays | Not yet | Not yet | Not yet |
 | Updates itself | No, only says there is a new version | No, the same | No, the same |
-| Opening the settings | Right-click | Right-click | Press and hold |
+| Opening the settings | Right-click | Right-click | Tap the picture, then the last button. Or press and hold. |
 
 ## How it fits together
 
-`native/include` is the same everywhere. Windows uses `native/src/*.cpp`. The others share `gpu_vulkan.cpp` and `native/src/unix`: SDL for the window, then one file per system for sound, text and the control panel. Files chosen in the settings are copied into `added`, beside the settings, because WebKit does not say where they were. Android adds `native/src/android` and `android`, where `MainActivity.java` does what only Java can. On a Mac, MoltenVK turns Vulkan into Metal.
+`native/include` is the same everywhere. Windows uses `native/src/*.cpp`. The others share `gpu_vulkan.cpp` and `native/src/unix`: SDL for the window, then one file per system for sound, text and the control panel. Files chosen in the settings are copied into `added`, beside the settings, because WebKit does not say where they were. Android adds `native/src/android` and `android`, where `MainActivity.java` does what only Java can and `Controls.java` is the row of buttons that fades out. On a Mac, MoltenVK turns Vulkan into Metal.
 
 A new native function needs a version in each of these, or the other systems stop linking.

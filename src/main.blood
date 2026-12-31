@@ -57,7 +57,10 @@ fn run(args: bloodmilk.app.Args) -> u8 needs { std.sys.Fs, std.sys.Clock, std.sy
         } }
     }
     set.tidy()
-    if args.touch { set.perf.suit_phone() }
+    if args.touch {
+        set.perf.suit_phone()
+        set.audio.suit_phone()
+    }
     if bloodmilk.native.Host.start("Bloodmilk", data.replace("/", "\\"), "$root/assets/ui".replace("/", "\\"), set.output.width, set.output.height) != 0
         || bloodmilk.native.Gpu.init(set.output.adapter, if set.perf.vsync { 1 } else { 0 }, if set.perf.nvidia { 1 } else { 0 }) != 0 {
         say(bloodmilk.native.error())
@@ -190,9 +193,10 @@ fn bloodmilk.app.App.loop_until_quit(mut a: bloodmilk.app.App, args: bloodmilk.a
         }
 
         live += dt
-        if a.panel && live > 0.1 {
+        if args.touch && live > 0.1 { a.send_now() }
+        if live > 0.1 {
             live = 0.0
-            a.send_live()
+            if a.panel { a.send_live() }
         }
         watch += dt
         if watch > (if args.touch { 2.0 } else { 0.05 }) {

@@ -35,6 +35,15 @@ pub fn Perf.suit_phone(mut p: Perf) {
     p.trail_scale = std.f32.min(p.trail_scale, 0.75)
 }
 
+test "a phone starts with the microphone, and keeps another choice" {
+    let a = AudioIn {}
+    a.suit_phone()
+    assert a.main.kind == 1
+    a.main.kind = 0
+    a.suit_phone()
+    assert a.main.kind == 0
+}
+
 test "a phone gets easier settings once" {
     let p = Perf {}
     p.suit_phone()
@@ -49,7 +58,20 @@ test "a phone gets easier settings once" {
 pub struct Source { pub on: bool = true, pub kind: i32 = 0, pub id: str = "", pub gain: f32 = 1.0 }
 
 @derive(std.Json)
-pub struct AudioIn { pub main: Source = Source {}, pub layer: Source = Source { on: false, kind: 1 } }
+pub struct AudioIn {
+    pub main: Source = Source {}
+    pub layer: Source = Source { on: false, kind: 1 }
+    /// Set once AudioIn.suit_phone has run, so it never undoes the user's choice.
+    pub phone: bool = false
+}
+
+/// A phone starts with the microphone. Hearing other apps takes a screen sharing prompt at every start.
+pub fn AudioIn.suit_phone(mut a: AudioIn) {
+    if a.phone { return }
+    a.phone = true
+    a.main.kind = 1
+    a.main.id = ""
+}
 
 @derive(std.Json)
 pub struct Look {

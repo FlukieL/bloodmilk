@@ -18,11 +18,15 @@ import android.media.AudioFormat;
 import android.media.AudioPlaybackCaptureConfiguration;
 import android.media.AudioRecord;
 import android.media.MediaRecorder;
+import android.media.projection.MediaProjectionConfig;
 import android.media.projection.MediaProjectionManager;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
 import android.util.Log;
+import android.view.MotionEvent;
 import android.view.View;
+import android.view.ViewConfiguration;
 import android.view.ViewGroup;
 import android.view.WindowInsets;
 import android.webkit.JavascriptInterface;
@@ -33,6 +37,8 @@ import android.webkit.WebResourceResponse;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.FrameLayout;
+import android.widget.RelativeLayout;
+import android.widget.Toast;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
@@ -68,6 +74,7 @@ public class MainActivity extends SDLActivity {
 
     @Override protected void onDestroy() {
         if (web != null) { web.destroy(); web = null; frame = null; }
+        controls = null;
         stopService(new Intent(this, CaptureService.class));
         super.onDestroy();
         if (me == this) me = null;
@@ -115,6 +122,35 @@ public class MainActivity extends SDLActivity {
         @JavascriptInterface public void post(String json) { panelSaid(json.getBytes(StandardCharsets.UTF_8)); }
         /** Asks again for whatever sound the user refused. Bloodmilk retries by itself, twice a second. */
         @JavascriptInterface public void askForSound() { captureRefused = false; askedCapture = false; askedSound = false; }
+    }
+
+    // ---- The touch controls ----
+    private static Controls controls;
+    private static String now = "";
+    private float downX, downY;
+    static void act(String json) { panelSaid(json.getBytes(StandardCharsets.UTF_8)); }
+
+    /** A tap on the bare picture shows the controls or puts them away. Bloodmilk gets every touch as well. */
+    @Override public boolean dispatchTouchEvent(MotionEvent e) {
+        if (controls != null && (frame == null || frame.getVisibility() != View.VISIBLE)) {
+            if (controls.holds(e.getX(), e.getY())) controls.wake();
+            else if (e.getActionMasked() == MotionEvent.ACTION_DOWN) { downX = e.getX(); downY = e.getY(); }
+            else if (e.getActionMasked() == MotionEvent.ACTION_UP && e.getEventTime() - e.getDownTime() < 350
+                && Math.hypot(e.getX() - downX, e.getY() - downY) < ViewConfiguration.get(this).getScaledTouchSlop()) controls.toggle();
+        }
+        return super.dispatchTouchEvent(e);
+    }
+    private void told(String json) {
+        now = json;
+        if (controls == null) {
+            controls = new Controls(this);
+            RelativeLayout.LayoutParams at = new RelativeLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            at.addRule(RelativeLayout.ALIGN_PARENT_BOTTOM);
+            mLayout.addView(controls, frame == null ? -1 : mLayout.indexOfChild(frame), at); // under the settings
+            controls.requestApplyInsets();
+            controls.wake();
+        }
+        controls.tell(now);
     }
 
     private void create() {
@@ -169,13 +205,14 @@ public class MainActivity extends SDLActivity {
     }
     private static void onScreen(Runnable r) { MainActivity a = me; if (a != null) a.runOnUiThread(() -> { if (me == a) r.run(); }); }
     static void panelPrepare() { onScreen(() -> me.create()); }
-    static void panelShow(int on) { onScreen(() -> { me.create(); frame.setVisibility(on != 0 ? View.VISIBLE : View.GONE); if (on != 0) { frame.requestApplyInsets(); web.requestFocus(); } }); }
+    static void panelShow(int on) { onScreen(() -> { me.create(); frame.setVisibility(on != 0 ? View.VISIBLE : View.GONE); if (on != 0) { frame.requestApplyInsets(); web.requestFocus(); } else if (me.controls != null) me.controls.wake(); }); }
     static void panelColour(int c) { colour = c; onScreen(() -> { if (web != null) { web.setBackgroundColor(c); frame.setBackgroundColor(c); } }); }
-    static void panelSend(byte[] json) { String s = utf8(json); onScreen(() -> { if (web != null) web.evaluateJavascript("window.bloodmilkReceive && bloodmilkReceive(" + s + "); 0", null); }); }
+    static void panelSend(byte[] json) { String s = utf8(json); if (s.startsWith("{\"t\":\"now\"")) { onScreen(() -> me.told(s)); return; } onScreen(() -> { if (web != null) web.evaluateJavascript("window.bloodmilkReceive && bloodmilkReceive(" + s + "); 0", null); }); }
 
     @Override public void onBackPressed() {
         if (web != null && frame.getVisibility() == View.VISIBLE) {
             frame.setVisibility(View.GONE);
+            if (controls != null) controls.wake();
             panelSaid("{\"cmd\":\"panel_closed\"}".getBytes(StandardCharsets.UTF_8));
         } else super.onBackPressed();
     }
@@ -299,7 +336,7 @@ public class MainActivity extends SDLActivity {
         }
         boolean played = kind == 0 && !captureRefused;
         if (played && CaptureService.projection == null) {
-            if (!askedCapture) { askedCapture = true; onScreen(() -> a.startActivityForResult(((MediaProjectionManager) a.getSystemService(Context.MEDIA_PROJECTION_SERVICE)).createScreenCaptureIntent(), ASK_CAPTURE)); }
+            if (!askedCapture) { askedCapture = true; onScreen(() -> a.startActivityForResult(a.sharing(), ASK_CAPTURE)); }
             return -1;
         }
         AudioFormat f = new AudioFormat.Builder().setEncoding(AudioFormat.ENCODING_PCM_FLOAT).setSampleRate(48000).setChannelMask(played ? AudioFormat.CHANNEL_IN_STEREO : AudioFormat.CHANNEL_IN_MONO).build();
@@ -318,6 +355,11 @@ public class MainActivity extends SDLActivity {
             Log.w("Bloodmilk", "No sound", e);
             return -1;
         }
+    }
+    private Intent sharing() {
+        MediaProjectionManager m = getSystemService(MediaProjectionManager.class);
+        // One app alone would leave the sound of the others out, so newer Androids are told not to offer that.
+        return Build.VERSION.SDK_INT >= 34 ? m.createScreenCaptureIntent(MediaProjectionConfig.createConfigForDefaultDisplay()) : m.createScreenCaptureIntent();
     }
     /** The next 480 stereo frames, as floats. */
     static byte[] soundRead(int id) {
@@ -346,7 +388,11 @@ public class MainActivity extends SDLActivity {
             chosen = null;
         }
         if (request != ASK_CAPTURE) return;
-        if (result != Activity.RESULT_OK || data == null) { captureRefused = true; return; } // the microphone then
+        if (result != Activity.RESULT_OK || data == null) { // the microphone then
+            captureRefused = true;
+            Toast.makeText(this, "Bloodmilk listens through the microphone instead.", Toast.LENGTH_LONG).show();
+            return;
+        }
         startForegroundService(new Intent(this, CaptureService.class).putExtra("data", data));
     }
 
