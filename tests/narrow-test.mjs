@@ -42,9 +42,9 @@ try {
     for (const t of pages) {
       await show(t); if (name !== 'half') await picture(`${name}-${t}`);
       if (name === 'folded') for (let k = 1; k < 4; k++) { const more = await js(`(() => { const p = $('page'), was = p.scrollTop; p.scrollTop += p.clientHeight - 40; return p.scrollTop > was + 20; })()`); if (!more) break; await picture(`${name}-${t}-${k}`); }
-      const bad = await js(`(() => { const p = $('page'), out = []; if (p.scrollWidth > p.clientWidth) out.push('scrolls sideways');
+      const bad = await js(`(() => { const p = $('page'), out = []; if (p.scrollWidth > p.clientWidth) out.push('scrolls sideways by ' + (p.scrollWidth - p.clientWidth) + ', from ' + [...p.querySelectorAll('*')].filter(n => n.getBoundingClientRect().right > p.getBoundingClientRect().left + p.clientWidth).map(n => n.tagName + '.' + n.className + ' ' + Math.round(n.getBoundingClientRect().right)).slice(0, 6));
         for (const n of p.querySelectorAll('button, input, select, textarea, label, small, p, output, h2')) { const r = n.getBoundingClientRect(); if (r.width && !n.closest('.around') && (r.right > innerWidth + 1 || r.left < -1)) out.push(n.tagName + ' ' + n.textContent.slice(0, 20) + ' leaves the window'); }
-        for (const n of p.querySelectorAll('button, select, input:not([type=checkbox])')) { const r = n.getBoundingClientRect(); if (r.width && r.height < 30 && !n.closest('.nine')) out.push(n.tagName + ' ' + (n.textContent || n.type).slice(0, 20) + ' is ' + Math.round(r.height) + ' tall'); }
+        for (const n of p.querySelectorAll('button, select, input:not([type=checkbox])')) { const r = n.getBoundingClientRect(); if (r.width && (r.height < 44 || r.width < 44)) out.push(n.tagName + ' ' + (n.textContent || n.ariaLabel || n.type).slice(0, 20) + ' is only ' + Math.round(r.width) + ' by ' + Math.round(r.height)); }
         for (const n of p.querySelectorAll('input[type=range], select, input[type=text]')) { const r = n.getBoundingClientRect(); if (r.width && r.width < 120) out.push((n.type) + ' is only ' + Math.round(r.width) + ' wide'); }
         return [...new Set(out)].slice(0, 6); })()`);
       ok(`${name} ${t}`, !bad.length, bad.join(', '));
