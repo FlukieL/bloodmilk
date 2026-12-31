@@ -68,6 +68,6 @@ The app is signed with a test key that your PC makes. Android only updates an ap
 
 ## How it fits together
 
-`native/include` is the same everywhere. Windows uses `native/src/*.cpp`. The others share `gpu_vulkan.cpp` and `native/src/unix`: SDL for the window, then one file per system for sound, text and the control panel. Android adds `native/src/android` and `android`, where `MainActivity.java` does what only Java can. On a Mac, MoltenVK turns Vulkan into Metal.
+`native/include` is the same everywhere. Windows uses `native/src/*.cpp`. The others share `gpu_vulkan.cpp` and `native/src/unix`: SDL for the window, then one file per system for sound, text and the control panel. Files chosen in the settings are copied into `added`, beside the settings, because WebKit does not say where they were. Android adds `native/src/android` and `android`, where `MainActivity.java` does what only Java can. On a Mac, MoltenVK turns Vulkan into Metal.
 
 A new native function needs a version in each of these, or the other systems stop linking.

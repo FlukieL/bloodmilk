@@ -22,7 +22,7 @@ let touched = 0;
 const changed = () => { touched = performance.now(); clearTimeout(timer); timer = setTimeout(() => send('settings', { settings: S }), 60); };
 let serial = 0;
 function field(label, input, note, out) {
-  input.id = 'f' + ++serial;
+  input.id = input.id || 'f' + ++serial;
   return el('div', { className: 'field' }, el('label', { htmlFor: input.id }, label), input, out || el('span'), note && el('small', {}, note));
 }
 function range(label, o, k, min, max, step = 0.01, note, show = v => step >= 1 ? v : (+v).toFixed(2)) {
@@ -150,7 +150,7 @@ function refind() {
 function skip(id, out) { S.skipped = S.skipped.filter(x => x !== id); if (out) S.skipped.push(id); changed(); refind(); toast(out ? `${sceneName(id)} is left out of All scenes.` : `${sceneName(id)} is back in All scenes.`); }
 function skipNote() {
   const n = ofKind('scene').filter(s => skips(s.id)).length;
-  return n ? [el('span', {}, `${n} left out of All scenes and tag playlists.`), button('Bring all back', () => { S.skipped = []; changed(); refind(); }, { className: 'quiet' })] : [el('span', {}, (phone ? 'Press and hold' : 'Right-click') + ' a scene to leave it out of All scenes.')];
+  return n ? [el('span', {}, `${n} left out of All scenes and tag playlists.`), button('Bring all back', () => { S.skipped = []; changed(); refind(); }, { className: 'quiet' })] : [el('span', {}, `${matchMedia('(pointer: coarse)').matches ? 'Hold' : 'Right-click'} a scene to leave it out of All scenes.`)];
 }
 // A small menu at the mouse, or at the button when a key opened it.
 function menu(e, items) {
@@ -176,7 +176,7 @@ function playMix() {
 function rows() {
   const want = filter.trim().toLowerCase();
   const found = ofKind('scene').filter(s => (!picked.length || s.tags.some(t => picked.includes(t))) && (s.name + ' ' + s.tags.join(' ') + ' ' + s.author).toLowerCase().includes(want));
-  return found.length ? found.map(s => el('div', { className: 'item' + (skips(s.id) ? ' skipped' : ''), oncontextmenu: e => menu(e, [['Play', () => send('play', { id: s.id })], ['Add to the playlist', () => place(s.id, Infinity)], skips(s.id) ? ['Put back in All scenes', () => skip(s.id, false)] : ['Leave out of All scenes', () => skip(s.id, true)]]), draggable: true, ondragstart: e => { drag = { id: s.id }; e.dataTransfer.effectAllowed = 'copy'; e.dataTransfer.setData('text/plain', s.id); }, ondragend: dropped },
+  return found.length ? found.map(s => el('div', { className: 'item' + (skips(s.id) ? ' skipped' : ''), oncontextmenu: e => menu(e, [['Play', () => send('play', { id: s.id })], ['Add to the playlist', () => place(s.id, Infinity)], skips(s.id) ? ['Put back in All scenes', () => skip(s.id, false)] : ['Leave out of All scenes', () => skip(s.id, true)]]), draggable: !phone, ondragstart: e => { drag = { id: s.id }; e.dataTransfer.effectAllowed = 'copy'; e.dataTransfer.setData('text/plain', s.id); }, ondragend: dropped },
     el('button', { type: 'button', 'data-scene': s.id, title: s.author ? 'Play. Made by ' + s.author : 'Play', className: 'play ' + (s.error ? 'bad ' : '') + (s.id === live.scene ? 'on' : ''), onclick: () => send('play', { id: s.id }) }, thumb(s), el('span', {}, s.name, el('span', { className: 'has' }, skips(s.id) && el('i', { className: 'out' }, 'Left out'), s.tags.map(t => el('i', { className: picked.includes(t) ? 'on' : '' }, title(t)))))),
     button('+', () => { place(s.id, Infinity); }, { title: 'Add to the playlist', className: 'quiet', 'aria-label': `Add ${s.name} to the playlist` }))) : [el('p', {}, 'No scene fits.')];
 }
@@ -210,7 +210,7 @@ function builder() {
     el('span', { className: 'num' }, i + 1), thumb(full.scenes.find(s => s.id === id)), el('span', { className: 'grow' }, sceneName(id)),
     el('select', { className: 'pin', title: 'Colours for this scene', 'aria-label': 'Colours for ' + sceneName(id), onchange: e => { draft.pins[id] = e.target.selectedIndex ? allThemes()[e.target.selectedIndex - 1].name : ''; draft.dirty = true; redraft(); } }, el('option', { selected: !draft.pins[id] }, 'Any colours'), allThemes().map(t => el('option', { selected: draft.pins[id] === t.name }, t.name))),
     button('↑', () => place(id, i - 1), { disabled: !i, className: 'quiet', 'aria-label': 'Move up' }), button('↓', () => place(id, i + 2), { disabled: i === draft.scenes.length - 1, className: 'quiet', 'aria-label': 'Move down' }),
-    button('×', () => { draft.scenes.splice(i, 1); draft.dirty = true; redraft(); }, { className: 'quiet', 'aria-label': 'Remove ' + sceneName(id) }))) : [el('p', {}, p.tags.length ? `Follows the tags ${mixName(p.tags)}: ${tagged(p.tags).length} scenes. Drag scenes here to make a new playlist by hand.` : 'Drag scenes here from the list, or press + beside one.')]));
+    button('×', () => { draft.scenes.splice(i, 1); draft.dirty = true; redraft(); }, { className: 'quiet', 'aria-label': 'Remove ' + sceneName(id) }))) : [el('p', {}, p.tags.length ? `Follows the tags ${mixName(p.tags)}: ${tagged(p.tags).length} scenes. Drag scenes here to make a new playlist by hand.` : (phone ? 'Press + beside a scene to add it here.' : 'Drag scenes here from the list, or press + beside one.'))]));
   return [el('h2', {}, 'Playlist'),
     field('Playing', el('select', { onchange: e => { S.playlist = S.playlists[e.target.selectedIndex].name; draft = null; again(); } }, S.playlists.map(x => el('option', { selected: x === p }, x.name)))),
     zone, el('div', { className: 'row save' }, el('input', { type: 'text', id: 'draft-name', placeholder: 'Playlist name', 'aria-label': 'Playlist name', value: draft.name, oninput: e => { draft.name = e.target.value; draft.dirty = true; $('draft-save').disabled = !draft.scenes.length; } }),
@@ -546,9 +546,11 @@ function icon(d) {
   const s = make('svg', { viewBox: '0 0 20 20', 'aria-hidden': 'true' }); s.append(make('path', { d })); return s;
 }
 const reduced = matchMedia('(prefers-reduced-motion: reduce)'), calm = { get matches() { return reduced.matches || !!S && !S.ui.motion; } };
+const narrow = matchMedia('(max-width: 560px)'); // the same width as in style.css
 function moveHere() {
   const all = TABS.flat(), b = tabs[all.indexOf(tab)], here = $('here'), to = { transform: `translateY(${b.offsetTop}px)`, height: b.offsetHeight + 'px' };
   const from = { transform: getComputedStyle(here).transform, height: getComputedStyle(here).height }; // wherever it is now, even halfway
+  if (narrow.matches) { const t = $('tabs'); t.scrollLeft = b.offsetLeft - (t.clientWidth - b.offsetWidth) / 2; } // the sections run along the bottom
   if (wasTab === tab) { if (!here.getAnimations().length) Object.assign(here.style, to); return; }
   here.getAnimations().forEach(a => a.cancel());
   Object.assign(here.style, to);

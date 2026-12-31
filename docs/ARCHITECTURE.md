@@ -32,6 +32,7 @@ settings.json <-> config.blood <-> app.blood -> gfx.blood -> gpu_vulkan.cpp -> w
 | `site` | The website, bloodmilk.lukeharper.co.uk. `node site/build.mjs` makes it in `build/site` from the README, the scenes and the panel's own style and code. `live.js` runs the scenes in the page with WebGL 2 and made-up music levels, over a picture of each for browsers that cannot. A push to `main` publishes it. |
 | `assets/shaders` | Engine shaders, and `common.glsl`, which every scene gets. |
 | `tests/app-test.mjs` | Drives the real app through its control panel. |
+| `tests/narrow-test.mjs` | Every settings page at the width of a phone. |
 | `tests/overlay-test.mjs` | The same for text, images and web pages, and arranging them with the mouse. |
 
 ## A frame

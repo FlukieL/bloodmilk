@@ -10,6 +10,7 @@ import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.Canvas;
 import android.graphics.Color;
+import android.graphics.Insets;
 import android.graphics.Paint;
 import android.graphics.Typeface;
 import android.media.AudioAttributes;
@@ -23,6 +24,7 @@ import android.os.Bundle;
 import android.util.Log;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.WindowInsets;
 import android.webkit.JavascriptInterface;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
@@ -30,6 +32,7 @@ import android.webkit.WebResourceRequest;
 import android.webkit.WebResourceResponse;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
+import android.widget.FrameLayout;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
@@ -64,7 +67,7 @@ public class MainActivity extends SDLActivity {
     }
 
     @Override protected void onDestroy() {
-        if (web != null) { web.destroy(); web = null; }
+        if (web != null) { web.destroy(); web = null; frame = null; }
         stopService(new Intent(this, CaptureService.class));
         super.onDestroy();
         if (me == this) me = null;
@@ -95,6 +98,7 @@ public class MainActivity extends SDLActivity {
 
     // ---- The control panel, over the picture ----
     private static WebView web;
+    private static FrameLayout frame;
     private static ValueCallback<Uri[]> chosen;
     private static int colour = 0xff140b0e;
     private static native void panelSaid(byte[] json);
@@ -151,19 +155,27 @@ public class MainActivity extends SDLActivity {
                 return true;
             }
         });
-        web.setVisibility(View.GONE);
-        mLayout.addView(web, new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        frame = new FrameLayout(this);
+        frame.setBackgroundColor(colour);
+        frame.setOnApplyWindowInsetsListener((v, in) -> { // stay clear of the camera, the system's bars and the keyboard
+            Insets i = in.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout() | WindowInsets.Type.ime());
+            v.setPadding(i.left, i.top, i.right, i.bottom);
+            return WindowInsets.CONSUMED;
+        });
+        frame.addView(web);
+        frame.setVisibility(View.GONE);
+        mLayout.addView(frame, new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         web.loadUrl(HOME + "index.html");
     }
     private static void onScreen(Runnable r) { MainActivity a = me; if (a != null) a.runOnUiThread(() -> { if (me == a) r.run(); }); }
     static void panelPrepare() { onScreen(() -> me.create()); }
-    static void panelShow(int on) { onScreen(() -> { me.create(); web.setVisibility(on != 0 ? View.VISIBLE : View.GONE); if (on != 0) web.requestFocus(); }); }
-    static void panelColour(int c) { colour = c; onScreen(() -> { if (web != null) web.setBackgroundColor(c); }); }
+    static void panelShow(int on) { onScreen(() -> { me.create(); frame.setVisibility(on != 0 ? View.VISIBLE : View.GONE); if (on != 0) { frame.requestApplyInsets(); web.requestFocus(); } }); }
+    static void panelColour(int c) { colour = c; onScreen(() -> { if (web != null) { web.setBackgroundColor(c); frame.setBackgroundColor(c); } }); }
     static void panelSend(byte[] json) { String s = utf8(json); onScreen(() -> { if (web != null) web.evaluateJavascript("window.bloodmilkReceive && bloodmilkReceive(" + s + "); 0", null); }); }
 
     @Override public void onBackPressed() {
-        if (web != null && web.getVisibility() == View.VISIBLE) {
-            web.setVisibility(View.GONE);
+        if (web != null && frame.getVisibility() == View.VISIBLE) {
+            frame.setVisibility(View.GONE);
             panelSaid("{\"cmd\":\"panel_closed\"}".getBytes(StandardCharsets.UTF_8));
         } else super.onBackPressed();
     }
