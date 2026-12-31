@@ -64,7 +64,7 @@ void create() {
         JSCValue *v = webkit_javascript_result_get_js_value(r);
         if (!jsc_value_is_string(v)) return;
         char *s = jsc_value_to_string(v);
-        bm::post_event('P', s);
+        bm::panel_said(s);
         g_free(s);
     }), nullptr);
     webkit_user_content_manager_register_script_message_handler(m, "bloodmilk");

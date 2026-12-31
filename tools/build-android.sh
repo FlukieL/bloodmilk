@@ -41,7 +41,7 @@ mkdir -p "$libs" "$assets" "$project/app/src/main/java/org"
 echo 'building the native layer'
 "$bin/aarch64-linux-android$api-clang++" -std=c++17 -O2 -Wall -fPIC -shared -static-libstdc++ -Wl,-soname,libbloodmilk_native.so -Wl,-z,max-page-size=16384 -Wl,-u,JNI_OnLoad \
   -I "$root/native/include" -I "$sdl/include" -I "$(echo "$tools"/vulkan-unix/*/include)" \
-  "$root"/native/src/gpu_vulkan.cpp "$root"/native/src/unix/{host_sdl,system_unix,audio_unix}.cpp "$root"/native/src/android/bridge.cpp \
+  "$root"/native/src/gpu_vulkan.cpp "$root"/native/src/unix/{host_sdl,system_unix,audio_unix,panel_shared}.cpp "$root"/native/src/android/bridge.cpp \
   "$sdl/lib/libSDL3.a" -landroid -llog -lGLESv1_CM -lGLESv2 -lEGL -lOpenSLES -ldl -lm -o "$libs/libbloodmilk_native.so"
 
 # Blood gives an Android program only the libraries under `common`, so a copy of the source gets its own.

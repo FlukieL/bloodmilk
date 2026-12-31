@@ -7,6 +7,8 @@
   const heard = [];
   window.chrome = { webview: {
     postMessage: s => window.webkit.messageHandlers.bloodmilk.postMessage(s),
+    // Files go across whole. bm::panel_said keeps a copy.
+    postMessageWithAdditionalObjects: async (what, files) => { for (const f of files) { const data = await new Promise(done => { const r = new FileReader(); r.onload = () => done(r.result); r.onerror = () => done(''); r.readAsDataURL(f); }); if (data) window.webkit.messageHandlers.bloodmilk.postMessage('\u0001' + (/\.\w+$/.test(f.name) ? f.name : f.name + '.' + (f.type.split('/')[1] || 'png')) + '\u0001' + data.slice(data.indexOf(',') + 1)); } },
     addEventListener: (kind, f) => { if (kind === 'message') heard.push(f); }
   } };
   Object.defineProperty(window, 'bloodmilkReceive', { value: data => { for (const f of heard) f({ data }); } });

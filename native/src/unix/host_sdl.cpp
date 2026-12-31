@@ -8,6 +8,7 @@
 #include <mutex>
 
 namespace {
+std::string g_data;
 std::mutex g_lock;
 std::deque<std::string> g_events;
 std::string g_error;
@@ -83,6 +84,7 @@ void post_event(char kind, const std::string &body) {
     if (g_events.size() < 4096) g_events.push_back(kind + body);
 }
 void picture_started() {}
+std::string app_data() { return g_data; }
 bool picture_full() { return g_full; }
 bool surface_lost() {
 #ifdef __ANDROID__
@@ -113,7 +115,7 @@ int32_t bm_host_poll(uint8_t *out, size_t cap) {
     if (!more) { // the app polls until nothing is left, so this runs once a frame
         SDL_Event e;
         while (SDL_PollEvent(&e)) handle(e);
-        bm::panel_pump();
+        bm::panel_pump(); bm::preview_pump();
         if (g_press.since && SDL_GetTicks() - g_press.since > 600) { g_press.since = 0; bm::post_event('K', "RightClick"); }
         if (g_full && !g_cursor_hidden && SDL_GetTicks() - g_moved > 2500 && SDL_GetMouseFocus() == g_win) { g_cursor_hidden = true; SDL_HideCursor(); }
     }
@@ -165,10 +167,11 @@ int32_t bm_host_refresh(void) {
 void bm_panel_start(const char *title, const char *ui_dir);
 void bm_panel_stop(void);
 
-int32_t bm_host_start(const uint8_t *title, size_t tn, const uint8_t *, size_t, const uint8_t *ui, size_t un, int32_t w, int32_t h) {
+int32_t bm_host_start(const uint8_t *title, size_t tn, const uint8_t *data, size_t dn, const uint8_t *ui, size_t un, int32_t w, int32_t h) {
     const std::string name = bm::str(title, tn);
     std::string dir = bm::str(ui, un);
-    for (char &c : dir) if (c == '\\') c = '/'; // main.blood asks for Windows' way of writing paths
+    g_data = bm::str(data, dn);
+    for (std::string *s : {&dir, &g_data}) for (char &c : *s) if (c == '\\') c = '/'; // main.blood asks for Windows' way of writing paths
     SDL_SetAppMetadata(name.c_str(), nullptr, "uk.co.lukeharper.bloodmilk");
     SDL_SetHint(SDL_HINT_MAC_CTRL_CLICK_EMULATE_RIGHT_CLICK, "1");
     SDL_SetHint(SDL_HINT_VIDEO_ALLOW_SCREENSAVER, "0");

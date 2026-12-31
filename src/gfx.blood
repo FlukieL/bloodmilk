@@ -107,6 +107,8 @@ pub struct Stage {
     main: i32
     bloom: [i32; 2]
     pub sprites: Vec<Sprite>
+    /// Picture files. Width 0 = the file could not be opened.
+    pub pictures: Vec<Sprite>
     cards: Vec<Sprite>
     /// Curves of the outgoing and incoming scene, and how far to blend them.
     pub paths: [i32; 2]
@@ -117,7 +119,7 @@ pub struct Stage {
 pub fn Stage.new(move pipes: Pipes) -> Stage needs { bloodmilk.native.Gpu } {
     Stage {
         pipes, u: Uniforms.new(), audio_tex: bloodmilk.native.Gpu.data(512, 4, R32), audio_data: Vec.filled(2048, 0.0),
-        w: 0, h: 0, out_w: 0, out_h: 0, main: 0, bloom: [0; 2], sprites: [], cards: [], paths: [0; 2], path_mix: 0.0, frame: 0,
+        w: 0, h: 0, out_w: 0, out_h: 0, main: 0, bloom: [0; 2], sprites: [], pictures: [], cards: [], paths: [0; 2], path_mix: 0.0, frame: 0,
     }
 }
 
@@ -268,6 +270,9 @@ priv fn Stage.go_round(mut s: Stage, i: u64, t: bloodmilk.config.Text) {
     s.sprites[i].phase = next - std.f32.floor(next)
 }
 
+/// Letters are drawn at most 1000 pixels tall, so larger ones are stretched by this much.
+pub fn enlarge(t: bloodmilk.config.Text, high: f32) -> f32 { if t.image.is_empty() { std.f32.max(t.size * high / 1000.0, 1.0) } else { 1.0 } }
+
 /// Makes sprite `i` match the text, only doing work when something changed.
 pub fn Stage.prepare(mut s: Stage, i: u64, t: bloodmilk.config.Text) needs { bloodmilk.native.Gpu } {
     while s.sprites.len() <= i { s.sprites.push(Sprite { key: "", tex: 0, w: 0, h: 0 }) }
@@ -293,7 +298,7 @@ pub fn Stage.text(mut s: Stage, i: u64, t: bloodmilk.config.Text, target: i32, t
     let tex = s.sprites[i].tex
     if tex <= 0 || s.sprites[i].h < 1 { return }
     // Text sprites are already output-sized; pictures are fitted to `size`.
-    let k = if t.image.is_empty() { th.to_f32() / s.out_h.to_f32() } else { t.size * th.to_f32() / s.sprites[i].h.to_f32() }
+    let k = if t.image.is_empty() { th.to_f32() / s.out_h.to_f32() * enlarge(t, s.out_h.to_f32()) } else { t.size * th.to_f32() / s.sprites[i].h.to_f32() }
     let grow = k * (1.0 + t.pulse * beat * 0.35)
     let w = s.sprites[i].w.to_f32() * grow
     let h = s.sprites[i].h.to_f32() * grow
@@ -322,17 +327,26 @@ pub fn Stage.text(mut s: Stage, i: u64, t: bloodmilk.config.Text, target: i32, t
         s.scroll(i, t, target, pipe, tw.to_f32(), th.to_f32(), w, h, k)
         return
     }
-    s.boxed(s.sprites[i].tex, target, pipe, tw.to_f32(), th.to_f32(), t.x * tw.to_f32() - w * 0.5, t.y * th.to_f32() - h * 0.5, w, h)
+    s.turned(s.sprites[i].tex, target, pipe, tw.to_f32(), th.to_f32(), t.x * tw.to_f32() - w * 0.5, t.y * th.to_f32() - h * 0.5, w, h, t.turn)
 }
 
 /// Draws a text, picture or card with its corner at x, y. text.frag needs this box, so
 /// every flat draw with it goes through here. Only the part on screen is drawn,
 /// as a long marquee is wider than a graphics card's largest drawing area.
 priv fn Stage.boxed(mut s: Stage, tex: i32, target: i32, pipe: i32, tw: f32, th: f32, x: f32, y: f32, w: f32, h: f32) needs { bloodmilk.native.Gpu } {
-    let x0 = std.f32.floor(std.f32.max(x, 0.0))
-    let y0 = std.f32.floor(std.f32.max(y, 0.0))
-    let x1 = std.f32.min(x + w + 1.0, tw)
-    let y1 = std.f32.min(y + h + 1.0, th)
+    s.turned(tex, target, pipe, tw, th, x, y, w, h, 0.0)
+}
+
+/// The same, turned around its middle by `turn` degrees.
+priv fn Stage.turned(mut s: Stage, tex: i32, target: i32, pipe: i32, tw: f32, th: f32, x: f32, y: f32, w: f32, h: f32, turn: f32) needs { bloodmilk.native.Gpu } {
+    let space = around(w, h, turn)
+    let left = x - (space[0] - w) * 0.5
+    let top = y - (space[1] - h) * 0.5
+    let x0 = std.f32.floor(std.f32.max(left, 0.0))
+    let y0 = std.f32.floor(std.f32.max(top, 0.0))
+    let x1 = std.f32.min(left + space[0] + 1.0, tw)
+    let y1 = std.f32.min(top + space[1] + 1.0, th)
+    s.u.f[EXTRA + 15] = turn / 360.0 * std.f32.TAU
     if x1 <= x0 || y1 <= y0 { return }
     s.u.set(EXTRA + 20, x, y, w, h)
     let _ = bloodmilk.native.Gpu.pass(target, pipe, [tex], s.u.f, x0, y0, x1 - x0, y1 - y0, 0)
@@ -386,6 +400,21 @@ pub fn Stage.card(mut s: Stage, i: u64, text: str, y: f32, opacity: f32) needs {
     s.boxed(s.cards[i].tex, SWAP, s.pipes.text, ow, oh, std.f32.floor((ow - w) * 0.5), std.f32.floor(top), w, h)
 }
 
+/// The upright box around a w by h one that is turned.
+fn around(w: f32, h: f32, turn: f32) -> [f32; 2] {
+    if turn == 0.0 { return [w, h] }
+    let c = std.f32.abs(std.f32.cos(turn / 360.0 * std.f32.TAU))
+    let n = std.f32.abs(std.f32.sin(turn / 360.0 * std.f32.TAU))
+    [w * c + h * n, w * n + h * c]
+}
+
+test "a turned box needs more room" {
+    let a = around(40.0, 20.0, 90.0)
+    let b = around(40.0, 20.0, 45.0)
+    assert std.f32.abs(a[0] - 20.0) < 0.01 && std.f32.abs(a[1] - 40.0) < 0.01
+    assert std.f32.abs(b[0] - 42.43) < 0.01 && std.f32.abs(b[0] - b[1]) < 0.01
+}
+
 pub fn key_mode(name: str) -> f32 {
     match name { "color" => 1.0, "dark" => 2.0, "light" => 3.0, _ => 0.0 }
 }
@@ -397,12 +426,40 @@ pub fn Stage.browser(mut s: Stage, slot: i32, b: bloodmilk.config.Browser, beat:
     let cw = 1.0 - b.crop[0] - b.crop[2]
     let ch = 1.0 - b.crop[1] - b.crop[3]
     let full = b.scale * s.out_w.to_f32()
-    let w = full * cw * grow
-    let h = full * b.height.to_f32() / b.width.to_f32() * ch * grow
+    s.pasted(tex, b, full * cw * grow, full * b.height.to_f32() / b.width.to_f32() * ch * grow)
+}
+
+/// Draws a page or picture w by h pixels large, with its background removed as `b` says.
+priv fn Stage.pasted(mut s: Stage, tex: i32, b: bloodmilk.config.Browser, w: f32, h: f32) needs { bloodmilk.native.Gpu } {
     let c = bloodmilk.theme.rgb(b.key_color)
     s.u.set(EXTRA, key_mode(b.key), b.similarity, b.softness, b.spill)
     s.u.set(EXTRA + 4, c[0], c[1], c[2], b.opacity)
     s.u.set(EXTRA + 8, b.crop[0], b.crop[1], b.crop[2], b.crop[3])
-    s.u.set(EXTRA + 12, b.tint, 0.0, 0.0, 0.0)
-    let _ = bloodmilk.native.Gpu.pass(SWAP, s.pipes.browser, [tex], s.u.f, b.x * s.out_w.to_f32() - w * 0.5, b.y * s.out_h.to_f32() - h * 0.5, w, h, 0)
+    s.u.set(EXTRA + 12, b.tint, b.turn / 360.0 * std.f32.TAU, w, h)
+    let space = around(w, h, b.turn)
+    let _ = bloodmilk.native.Gpu.pass(SWAP, s.pipes.browser, [tex], s.u.f, b.x * s.out_w.to_f32() - space[0] * 0.5, b.y * s.out_h.to_f32() - space[1] * 0.5, space[0], space[1], 0)
+}
+
+/// Opens picture `i` when its file changes, and draws it.
+pub fn Stage.picture(mut s: Stage, i: u64, m: bloodmilk.config.Image, beat: f32) needs { bloodmilk.native.Gpu } {
+    while s.pictures.len() <= i { s.pictures.push(Sprite { key: "", tex: 0, w: 0, h: 0 }) }
+    if s.pictures[i].key != m.file {
+        let w: i32 = 0
+        let h: i32 = 0
+        let tex = bloodmilk.native.Gpu.image(m.file, mut w, mut h)
+        bloodmilk.native.Gpu.free(s.pictures[i].tex)
+        s.pictures[i] = Sprite { key: m.file.clone(), tex: std.num.max(tex, 0), w: if tex > 0 { w } else { 0 }, h: if tex > 0 { h } else { 0 } }
+    }
+    if s.pictures[i].tex <= 0 || s.pictures[i].h < 1 { return }
+    let tall = m.size * s.out_h.to_f32() * (1.0 + m.pulse * beat * 0.2)
+    let wide = tall * s.pictures[i].w.to_f32() / s.pictures[i].h.to_f32()
+    let b = bloodmilk.config.Browser { x: m.x, y: m.y, turn: m.turn, opacity: m.opacity, key: m.key.clone(), key_color: m.key_color.clone(), similarity: m.similarity, softness: m.softness, spill: m.spill, crop: m.crop.clone(), tint: m.tint }
+    s.pasted(s.pictures[i].tex, b, wide * (1.0 - m.crop[0] - m.crop[2]), tall * (1.0 - m.crop[1] - m.crop[3]))
+}
+
+/// Forgets pictures from number `n` on.
+pub fn Stage.keep_pictures(mut s: Stage, n: u64) needs { bloodmilk.native.Gpu } {
+    if s.pictures.len() <= n { return }
+    for i in n..s.pictures.len() { bloodmilk.native.Gpu.free(s.pictures[i].tex) }
+    s.pictures.truncate(n)
 }

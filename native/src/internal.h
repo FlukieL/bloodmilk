@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <cstring>
 #include <string>
+#include <vector>
 #include "bm_native.h"
 #ifdef _WIN32
 #ifndef NOMINMAX
@@ -53,6 +54,9 @@ inline int32_t give(const std::string &s, uint8_t *out, size_t cap) {
 
 // Upload with a source row pitch, for bitmaps and browser frames.
 int gpu_upload_rows(int32_t id, const void *src, size_t pitch);
+// Makes a JPEG on another thread and sends it to the panel. Skipped while one is being made.
+void send_preview(int w, int h, const uint8_t *bgra);
+void stop_preview();
 bool save_png(const Path &path, int w, int h, const uint8_t *bgra);
 
 #ifdef _WIN32
@@ -71,5 +75,9 @@ void window_size(int *w, int *h);          // in pixels, 0 while minimised
 bool surface_lost();                       // true once after Android has replaced the window
 bool picture_full();                       // whether the picture fills the screen
 void panel_pump();                         // lets the control panel work, once a frame
+std::string app_data();                    // where the settings are
+void preview_pump();                       // passes on a finished preview, once a frame
+void panel_said(const std::string &s);     // JSON, or a file as "\1name\1base64"
+std::vector<uint8_t> jpeg(int w, int h, const uint8_t *bgra); // empty when it fails, any thread
 #endif
 } // namespace bm

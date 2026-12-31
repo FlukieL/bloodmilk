@@ -151,14 +151,14 @@ try {
   ok('settings are saved', await until(() => saved().look?.theme !== 'Bloodmilk' && saved().look?.theme), saved().look?.theme);
 
   const page = f => pathToFileURL(join(root, 'tests/pages', f)).href;
-  const base = await js(`(pages.Overlays().length, tab = 'Overlays', draw(), [...document.querySelectorAll('button')].find(b => b.textContent === 'Add overlay').click(), S.browsers.length)`);
-  ok('add overlay button', base === 1);
+  const base = await js(`(pages.Overlays().length, tab = 'Overlays', draw(), [...document.querySelectorAll('button')].find(b => b.textContent === 'Add a web page').click(), S.browsers.length)`);
+  ok('add web page button', base === 1);
   await set(`const b = S.browsers[0]; Object.assign(b, { url: '${page('clear.html')}', width: 800, height: 300, scale: .45, x: .25, y: .2 });
     S.browsers.push({ ...b, name: 'Green', url: '${page('green.html')}', x: .75, y: .2, key: 'color' }, { ...b, name: 'Not keyed', url: '${page('green.html')}', x: .75, y: .75 })`);
-  await js(`tab = 'Text'; draw(); [...document.querySelectorAll('button')].find(b => b.textContent === 'Add text').click()`);
+  await js(`tab = 'Overlays'; draw(); [...document.querySelectorAll('button')].find(b => b.textContent === 'Add text').click()`);
   await set(`S.texts[0].text = 'BLOODMILK LIVE'; S.texts[0].x = .3; S.texts[0].scheme = true; S.texts[0].glow = 1; S.audio.layer.on = true; S.audio.layer.kind = 0; S.layer.scene = 'layer_halo'`);
   await sleep(2500); await shot('overlays'); await picture('panel-text-open');
-  ok('cards draw their fields', await js(`['Text','Overlays'].every(t => { tab = t; draw(); return !document.body.textContent.includes('[object') && document.querySelectorAll('.card .field').length > 10; })`)); await picture('panel-overlay-open');
+  ok('cards draw their fields', await js(`['page','text'].every(kind => { tab = 'Overlays'; sel = { kind, i: 0 }; draw(); return !document.body.textContent.includes('[object') && document.querySelectorAll('.card .field').length > 10; })`)); await picture('panel-overlay-open');
   ok('second layer listens', await until(() => js('live.layer.some(x => x > 0.05)')));
 
   // Second layer only when loud. The demo beat is loud enough for a low mark and never for the top.
@@ -169,7 +169,7 @@ try {
   // Text on the scene's shape, also while one scene turns into another.
   await set(`S.transition.seconds = 3; Object.assign(S.texts[0], { follow: 'scene', size: .1, travel: .1 })`);
   await js(`send('play', { id: 'vinyl_groove' })`); await sleep(1500); await shot('text-between-scenes'); await sleep(2500); await shot('text-on-vinyl');
-  await js(`tab = 'Text'; draw()`); ok('text shape settings show', await js(`document.body.textContent.includes('Repeat along the line')`)); await picture('panel-text-shape');
+  await js(`tab = 'Overlays'; sel = { kind: 'text', i: 0 }; draw()`); ok('text shape settings show', await js(`document.body.textContent.includes('Repeat along the line')`)); await picture('panel-text-shape');
 
   // Fonts and the marquee.
   ok('installed fonts are listed', await js(`full.fonts.length > 20 && full.fonts.includes('Segoe UI') && full.fonts.includes('Arial')`), await js('full.fonts.length'));

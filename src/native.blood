@@ -34,6 +34,7 @@ pub extern service Gpu {
     fn pass(target: i32, pipe: i32, tex: [i32], uniforms: [f32], x: f32, y: f32, w: f32, h: f32, clear: i32) -> i32 = "bm_pass"
     fn end() -> i32 = "bm_frame_end"
     fn capture(path: [u8]) -> i32 = "bm_gpu_capture"
+    fn preview(w: i32, h: i32) -> i32 = "bm_gpu_preview"
     fn browser(slot: i32) -> i32 = "bm_browser_texture"
     fn text(text: [u8], font: [u8], px: f32, weight: i32, italic: i32, spacing: f32, mut w: i32, mut h: i32) -> i32 = "bm_text_texture"
     fn card(text: [u8], px: f32, mut w: i32, mut h: i32) -> i32 = "bm_card_texture"

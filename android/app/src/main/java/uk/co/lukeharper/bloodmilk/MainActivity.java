@@ -24,6 +24,8 @@ import android.util.Log;
 import android.view.View;
 import android.view.ViewGroup;
 import android.webkit.JavascriptInterface;
+import android.webkit.ValueCallback;
+import android.webkit.WebChromeClient;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebResourceResponse;
 import android.webkit.WebView;
@@ -50,7 +52,7 @@ import org.libsdl.app.SDLActivity;
 /** The Android side of Bloodmilk. native/src/android/bridge.cpp calls the static methods. */
 public class MainActivity extends SDLActivity {
     private static final String HOME = "https://panel.bloodmilk.example/";
-    private static final int ASK_SOUND = 71, ASK_CAPTURE = 72;
+    private static final int ASK_SOUND = 71, ASK_CAPTURE = 72, ASK_FILES = 73;
     private static MainActivity me;
 
     @Override protected String[] getLibraries() { return new String[] {"bloodmilk_native"}; }
@@ -93,16 +95,23 @@ public class MainActivity extends SDLActivity {
 
     // ---- The control panel, over the picture ----
     private static WebView web;
+    private static ValueCallback<Uri[]> chosen;
     private static int colour = 0xff140b0e;
     private static native void panelSaid(byte[] json);
 
     /** The page talks to WebView2 on Windows. This gives it the same few names. */
     private static final String BRIDGE = "(() => { const heard = []; window.chrome = window.chrome || {};"
-        + " Object.defineProperty(window.chrome, 'webview', { value: { postMessage: s => bloodmilkHost.post(s), addEventListener: (kind, f) => { if (kind === 'message') heard.push(f); } } });"
+        + " Object.defineProperty(window.chrome, 'webview', { value: { postMessage: s => bloodmilkHost.post(s), postMessageWithAdditionalObjects: "
+        + "async (what, files) => { for (const f of files) { const data = await new Promise(done => { const r = new FileReader(); r.onload = () => done(r.result); r.onerror = () => done(''); r.readAsDataURL(f); }); if (data) bloodmilkHost.post('\\u0001' + (/\\.\\w+$/.test(f.name) ? f.name : f.name + '.' + (f.type.split('/')[1] || 'png')) + '\\u0001' + data.slice(data.indexOf(',') + 1)); } },"
+        + " addEventListener: (kind, f) => { if (kind === 'message') heard.push(f); } } });"
         + " window.bloodmilkReceive = data => { for (const f of heard) f({ data }); }; })();";
     private static final String STYLE = "\nbody { font-family: sans-serif; } [data-window=minimize], [data-window=maximize] { display: none; }";
 
-    private static class Host { @JavascriptInterface public void post(String json) { panelSaid(json.getBytes(StandardCharsets.UTF_8)); } }
+    private static class Host {
+        @JavascriptInterface public void post(String json) { panelSaid(json.getBytes(StandardCharsets.UTF_8)); }
+        /** Asks again for whatever sound the user refused. Bloodmilk retries by itself, twice a second. */
+        @JavascriptInterface public void askForSound() { captureRefused = false; askedCapture = false; askedSound = false; }
+    }
 
     private void create() {
         if (web != null) return;
@@ -110,10 +119,7 @@ public class MainActivity extends SDLActivity {
         web.getSettings().setJavaScriptEnabled(true); // our own page, and nothing else can load
         web.getSettings().setAllowFileAccess(false);
         web.getSettings().setAllowContentAccess(false);
-        web.getSettings().setUseWideViewPort(true); // the page is made for a desktop, so fit it to the screen
-        web.getSettings().setLoadWithOverviewMode(true);
-        web.getSettings().setBuiltInZoomControls(true);
-        web.getSettings().setDisplayZoomControls(false);
+        web.getSettings().setUseWideViewPort(false); // as wide as the phone is, so the page picks its narrow or wide layout
         web.setBackgroundColor(colour);
         web.addJavascriptInterface(new Host(), "bloodmilkHost");
         web.setWebViewClient(new WebViewClient() {
@@ -134,6 +140,15 @@ public class MainActivity extends SDLActivity {
                 } catch (IOException e) {
                     return new WebResourceResponse("text/plain", "utf-8", 404, "Not found", null, new ByteArrayInputStream(new byte[0]));
                 }
+            }
+        });
+        web.setWebChromeClient(new WebChromeClient() {
+            @Override public boolean onShowFileChooser(WebView v, ValueCallback<Uri[]> answer, FileChooserParams p) {
+                if (chosen != null) chosen.onReceiveValue(null);
+                chosen = answer;
+                Intent i = new Intent(Intent.ACTION_GET_CONTENT).addCategory(Intent.CATEGORY_OPENABLE).setType("image/*").putExtra(Intent.EXTRA_ALLOW_MULTIPLE, p.getMode() == FileChooserParams.MODE_OPEN_MULTIPLE);
+                try { startActivityForResult(i, ASK_FILES); } catch (RuntimeException e) { chosen = null; return false; }
+                return true;
             }
         });
         web.setVisibility(View.GONE);
@@ -239,6 +254,16 @@ public class MainActivity extends SDLActivity {
         Bitmap b = BitmapFactory.decodeFile(utf8(path), o);
         return b == null ? null : pixels(b);
     }
+    static byte[] jpeg(int w, int h, byte[] bgra) {
+        int[] px = new int[w * h];
+        ByteBuffer.wrap(bgra).order(ByteOrder.LITTLE_ENDIAN).asIntBuffer().get(px);
+        for (int i = 0; i < px.length; i++) px[i] |= 0xff000000;
+        ByteArrayOutputStream o = new ByteArrayOutputStream();
+        Bitmap b = Bitmap.createBitmap(px, w, h, Bitmap.Config.ARGB_8888);
+        boolean ok = b.compress(Bitmap.CompressFormat.JPEG, 80, o);
+        b.recycle();
+        return ok ? o.toByteArray() : null;
+    }
     static int savePng(byte[] path, int w, int h, byte[] bgra) throws IOException {
         int[] px = new int[w * h];
         ByteBuffer.wrap(bgra).order(ByteOrder.LITTLE_ENDIAN).asIntBuffer().get(px);
@@ -249,8 +274,8 @@ public class MainActivity extends SDLActivity {
     // ---- Sound: what other apps play, which they may refuse, or the microphone ----
     private static final ConcurrentHashMap<Integer, AudioRecord> sounds = new ConcurrentHashMap<>();
     private static final AtomicInteger nextSound = new AtomicInteger();
-    private static boolean askedSound, askedCapture;
-    private static volatile boolean captureRefused;
+    private static volatile boolean askedSound, askedCapture, captureRefused;
+    private static final java.util.Set<Integer> standIns = ConcurrentHashMap.newKeySet(); // microphones used because the other sound was refused
 
     /** Returns a number to read from, or -1 while the user has not agreed yet. Bloodmilk tries again by itself. */
     static int soundOpen(int kind) {
@@ -275,6 +300,7 @@ public class MainActivity extends SDLActivity {
             r.startRecording();
             int id = nextSound.incrementAndGet();
             sounds.put(id, r);
+            if (kind == 0 && !played) standIns.add(id);
             return id;
         } catch (RuntimeException e) {
             Log.w("Bloodmilk", "No sound", e);
@@ -284,7 +310,7 @@ public class MainActivity extends SDLActivity {
     /** The next 480 stereo frames, as floats. */
     static byte[] soundRead(int id) {
         AudioRecord r = sounds.get(id);
-        if (r == null) return null;
+        if (r == null || !captureRefused && standIns.contains(id)) return null; // ask again
         int channels = r.getChannelCount();
         float[] in = new float[480 * channels];
         if (r.read(in, 0, in.length, AudioRecord.READ_BLOCKING) != in.length) return null;
@@ -292,10 +318,21 @@ public class MainActivity extends SDLActivity {
         for (int i = 0; i < 480; i++) { out.putFloat(in[i * channels]); out.putFloat(in[i * channels + channels - 1]); }
         return out.array();
     }
-    static void soundClose(int id) { AudioRecord r = sounds.remove(id); if (r != null) r.release(); }
+    static void soundClose(int id) { standIns.remove(id); AudioRecord r = sounds.remove(id); if (r != null) r.release(); }
 
     @Override protected void onActivityResult(int request, int result, Intent data) {
         super.onActivityResult(request, result, data);
+        if (request == ASK_FILES && chosen != null) {
+            Uri[] got = null;
+            if (result == Activity.RESULT_OK && data != null) {
+                if (data.getClipData() != null) {
+                    got = new Uri[data.getClipData().getItemCount()];
+                    for (int i = 0; i < got.length; i++) got[i] = data.getClipData().getItemAt(i).getUri();
+                } else if (data.getData() != null) got = new Uri[] {data.getData()};
+            }
+            chosen.onReceiveValue(got);
+            chosen = null;
+        }
         if (request != ASK_CAPTURE) return;
         if (result != Activity.RESULT_OK || data == null) { captureRefused = true; return; } // the microphone then
         startForegroundService(new Intent(this, CaptureService.class).putExtra("data", data));

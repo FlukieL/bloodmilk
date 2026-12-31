@@ -7,6 +7,7 @@ A music visualiser in Blood, with a small C++ layer. Windows comes first. Read [
 - `tools/setup.ps1` once, to fetch the pinned tools into `.tools`.
 - `tools/build.ps1` builds into `build/app`, in seconds. If Bloodmilk is running from there, leave it alone: set `$env:BLOODMILK_APP` to another folder in `build`, and building, testing and packaging all use that.
 - `tools/test.ps1` runs the Blood tests, compiles every shader and drives the real app. Run it before saying a change works. It opens windows for about a minute.
+- `node tests/overlay-test.mjs` tries only text, images, web pages and the visual editor, in half a minute.
 - See a change: `build/app/Bloodmilk.exe --data build/testdata --demo --scene ID --seconds 3 --shot build/a.png`, then look at the picture. `--tour DIR` photographs everything, and `tools/contact-sheet.ps1` joins the pictures.
 - `node site/build.mjs`, then `node tests/site-test.mjs`, tries the website in Edge and clears up after itself.
 - `build` is only for what a script here makes. Put one-off pictures and scripts in one folder there and delete it when done. A browser profile is over 200 MB.

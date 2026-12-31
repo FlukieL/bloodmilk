@@ -50,7 +50,7 @@ fi
 
 # ---- The native layer ----
 flags=(-c -O2 -Wall -I "$root/native/include" -I "$sdl/include" -I "$(echo "$tools"/vulkan-unix/*/include)")
-sources=("$root"/native/src/gpu_vulkan.cpp "$root"/native/src/unix/{host_sdl,system_unix,audio_unix}.cpp)
+sources=("$root"/native/src/gpu_vulkan.cpp "$root"/native/src/unix/{host_sdl,system_unix,audio_unix,panel_shared}.cpp)
 if [ $system = Darwin-arm64 ]; then
   flags+=(-fobjc-arc -Wno-deprecated-declarations); cxx=clang++
   sources+=("$root"/native/src/unix/{audio_mac,panel_mac,text_mac}.mm)

@@ -57,6 +57,17 @@ bool bm::save_png(const Path &path, int w, int h, const uint8_t *bgra) {
     return ok;
 }
 
+std::vector<uint8_t> bm::jpeg(int w, int h, const uint8_t *bgra) {
+    std::vector<uint8_t> rgb((size_t)w * h * 3), out;
+    for (size_t i = 0; i < (size_t)w * h; i++) { rgb[i * 3] = bgra[i * 4 + 2]; rgb[i * 3 + 1] = bgra[i * 4 + 1]; rgb[i * 3 + 2] = bgra[i * 4]; }
+    GdkPixbuf *p = gdk_pixbuf_new_from_data(rgb.data(), GDK_COLORSPACE_RGB, FALSE, 8, w, h, w * 3, nullptr, nullptr);
+    char *data = nullptr; gsize n = 0;
+    if (p && gdk_pixbuf_save_to_buffer(p, &data, &n, "jpeg", nullptr, "quality", "80", nullptr)) out.assign(data, data + n);
+    g_free(data);
+    if (p) g_object_unref(p);
+    return out;
+}
+
 extern "C" {
 int32_t bm_text_texture(const uint8_t *text, size_t len, const uint8_t *font, size_t fn, float px, int32_t weight, int32_t italic, float spacing, int32_t *w, int32_t *h) {
     px = std::clamp(px, 6.f, 1000.f);

@@ -91,6 +91,26 @@ bool bm::save_png(const Path &path, int w, int h, const uint8_t *bgra) {
     }
 }
 
+std::vector<uint8_t> bm::jpeg(int w, int h, const uint8_t *bgra) {
+    std::vector<uint8_t> out;
+    @autoreleasepool {
+        CGColorSpaceRef s = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
+        CGContextRef c = CGBitmapContextCreate((void *)bgra, w, h, 8, (size_t)w * 4, s, (uint32_t)kCGImageAlphaNoneSkipFirst | (uint32_t)kCGBitmapByteOrder32Little);
+        CGColorSpaceRelease(s);
+        CGImageRef img = c ? CGBitmapContextCreateImage(c) : nullptr;
+        NSMutableData *data = [NSMutableData data];
+        CGImageDestinationRef d = CGImageDestinationCreateWithData((__bridge CFMutableDataRef)data, (__bridge CFStringRef)UTTypeJPEG.identifier, 1, nullptr);
+        if (img && d) {
+            CGImageDestinationAddImage(d, img, (__bridge CFDictionaryRef)@{(__bridge NSString *)kCGImageDestinationLossyCompressionQuality: @0.8});
+            if (CGImageDestinationFinalize(d)) out.assign((const uint8_t *)data.bytes, (const uint8_t *)data.bytes + data.length);
+        }
+        if (d) CFRelease(d);
+        if (img) CGImageRelease(img);
+        if (c) CGContextRelease(c);
+    }
+    return out;
+}
+
 extern "C" {
 int32_t bm_text_texture(const uint8_t *text, size_t len, const uint8_t *font, size_t fn, float px, int32_t weight, int32_t italic, float spacing, int32_t *w, int32_t *h) {
     @autoreleasepool {

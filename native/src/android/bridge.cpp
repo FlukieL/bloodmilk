@@ -65,6 +65,11 @@ bool save_png(const Path &path, int w, int h, const uint8_t *bgra) {
     return false;
 }
 
+std::vector<uint8_t> jpeg(int w, int h, const uint8_t *bgra) {
+    Java j;
+    return j.get("jpeg", "(II[B)[B", (jint)w, (jint)h, j.bytes(bgra, (size_t)w * h * 4));
+}
+
 bool audio_devices(std::vector<AudioDevice> &out) {
     out = {{BM_AUDIO_OUTPUT, "played", "What other apps play"}, {BM_AUDIO_INPUT, "microphone", "Microphone"}};
     return true;
@@ -118,7 +123,7 @@ void bm_panel_send(const uint8_t *json, size_t len) { Java j; j.run("panelSend",
 JNIEXPORT void JNICALL Java_uk_co_lukeharper_bloodmilk_MainActivity_panelSaid(JNIEnv *e, jclass, jbyteArray a) {
     std::string s((size_t)e->GetArrayLength(a), '\0');
     e->GetByteArrayRegion(a, 0, (jsize)s.size(), (jbyte *)&s[0]);
-    bm::post_event('P', s);
+    bm::panel_said(s);
 }
 }
 

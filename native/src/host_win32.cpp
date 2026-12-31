@@ -281,6 +281,16 @@ void open_panel_view() {
             }).Get(), &t);
             g_web->add_NewWindowRequested(Callback<ICoreWebView2NewWindowRequestedEventHandler>([](ICoreWebView2 *, ICoreWebView2NewWindowRequestedEventArgs *a) -> HRESULT { a->put_Handled(TRUE); return S_OK; }).Get(), &t);
             g_web->add_WebMessageReceived(Callback<ICoreWebView2WebMessageReceivedEventHandler>([](ICoreWebView2 *, ICoreWebView2WebMessageReceivedEventArgs *a) -> HRESULT {
+                // Files dropped on the page or chosen in it come along as objects. Only the browser knows their paths.
+                ComPtr<ICoreWebView2WebMessageReceivedEventArgs2> a2; ComPtr<ICoreWebView2ObjectCollectionView> files; UINT32 n = 0;
+                if (SUCCEEDED(a->QueryInterface(IID_PPV_ARGS(&a2))) && SUCCEEDED(a2->get_AdditionalObjects(&files)) && files && SUCCEEDED(files->get_Count(&n)) && n) {
+                    for (UINT32 i = 0; i < n; i++) {
+                        ComPtr<IUnknown> o; ComPtr<ICoreWebView2File> f; LPWSTR p = nullptr;
+                        if (SUCCEEDED(files->GetValueAtIndex(i, &o)) && o && SUCCEEDED(o.As(&f)) && SUCCEEDED(f->get_Path(&p)) && p && *p) bm::post_event('D', bm::utf8(p));
+                        CoTaskMemFree(p);
+                    }
+                    return S_OK;
+                }
                 LPWSTR j = nullptr;
                 if (SUCCEEDED(a->TryGetWebMessageAsString(&j)) && j) bm::post_event('P', bm::utf8(j));
                 CoTaskMemFree(j);

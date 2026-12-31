@@ -1,5 +1,7 @@
 // Text through DirectWrite, images through WIC. Results are premultiplied BGRA.
 #include "internal.h"
+#include <condition_variable>
+#include <mutex>
 #include <thread>
 #include <d2d1_1.h>
 #include <dwrite_1.h>
@@ -41,6 +43,79 @@ bool bm::save_png(const std::wstring &path, int w, int h, const uint8_t *bgra) {
     WICPixelFormatGUID pf = GUID_WICPixelFormat24bppBGR;
     f->SetSize(w, h); f->SetPixelFormat(&pf);
     return SUCCEEDED(f->WritePixels(h, w * 3, (UINT)rgb.size(), rgb.data())) && SUCCEEDED(f->Commit()) && SUCCEEDED(e->Commit());
+}
+
+// ---- Preview for the control panel ----
+namespace {
+std::thread g_maker; std::mutex g_maker_lock; std::condition_variable g_maker_work;
+std::vector<uint8_t> g_next; int g_next_w, g_next_h; bool g_maker_busy, g_maker_stop;
+
+std::string base64(const uint8_t *p, size_t n) {
+    static const char *abc = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    std::string s; s.reserve((n + 2) / 3 * 4);
+    for (size_t i = 0; i < n; i += 3) {
+        const uint32_t v = p[i] << 16 | (i + 1 < n ? p[i + 1] << 8 : 0) | (i + 2 < n ? p[i + 2] : 0);
+        s += abc[v >> 18]; s += abc[v >> 12 & 63]; s += i + 1 < n ? abc[v >> 6 & 63] : '='; s += i + 2 < n ? abc[v & 63] : '=';
+    }
+    return s;
+}
+bool jpeg(IWICImagingFactory *f, int w, int h, const std::vector<uint8_t> &bgra, std::string &out) {
+    std::vector<uint8_t> rgb((size_t)w * h * 3);
+    for (size_t i = 0; i < (size_t)w * h; i++) memcpy(&rgb[i * 3], &bgra[i * 4], 3);
+    ComPtr<IStream> s; ComPtr<IWICBitmapEncoder> e; ComPtr<IWICBitmapFrameEncode> fr; ComPtr<IPropertyBag2> bag;
+    if (FAILED(CreateStreamOnHGlobal(nullptr, TRUE, &s)) || FAILED(f->CreateEncoder(GUID_ContainerFormatJpeg, nullptr, &e)) ||
+        FAILED(e->Initialize(s.Get(), WICBitmapEncoderNoCache)) || FAILED(e->CreateNewFrame(&fr, &bag))) return false;
+    PROPBAG2 name{}; name.pstrName = const_cast<LPOLESTR>(L"ImageQuality");
+    VARIANT v; VariantInit(&v); v.vt = VT_R4; v.fltVal = .8f;
+    bag->Write(1, &name, &v);
+    WICPixelFormatGUID pf = GUID_WICPixelFormat24bppBGR;
+    if (FAILED(fr->Initialize(bag.Get())) || FAILED(fr->SetSize(w, h)) || FAILED(fr->SetPixelFormat(&pf)) ||
+        FAILED(fr->WritePixels(h, w * 3, (UINT)rgb.size(), rgb.data())) || FAILED(fr->Commit()) || FAILED(e->Commit())) return false;
+    HGLOBAL g = nullptr; STATSTG st{};
+    if (FAILED(GetHGlobalFromStream(s.Get(), &g)) || FAILED(s->Stat(&st, STATFLAG_NONAME))) return false;
+    const void *p = GlobalLock(g);
+    if (p) out = base64((const uint8_t *)p, (size_t)st.cbSize.QuadPart);
+    GlobalUnlock(g);
+    return p != nullptr;
+}
+void maker() {
+    CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+    {
+        ComPtr<IWICImagingFactory> f;
+        CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&f));
+        std::vector<uint8_t> px;
+        for (bool done = false;; done = true) {
+            int w, h;
+            {
+                std::unique_lock<std::mutex> l(g_maker_lock);
+                if (done) g_maker_busy = false;
+                g_maker_work.wait(l, [] { return g_maker_stop || g_maker_busy; });
+                if (g_maker_stop) break;
+                px.swap(g_next); w = g_next_w; h = g_next_h;
+            }
+            std::string b64;
+            if (f && jpeg(f.Get(), w, h, px, b64)) {
+                const std::string j = "{\"t\":\"preview\",\"jpg\":\"" + b64 + "\"}";
+                bm_panel_send((const uint8_t *)j.data(), j.size());
+            }
+        }
+    }
+    CoUninitialize();
+}
+} // namespace
+void bm::send_preview(int w, int h, const uint8_t *bgra) {
+    std::lock_guard<std::mutex> l(g_maker_lock);
+    if (g_maker_busy) return;
+    if (!g_maker.joinable()) { g_maker_stop = false; g_maker = std::thread(maker); }
+    g_next.assign(bgra, bgra + (size_t)w * h * 4); g_next_w = w; g_next_h = h;
+    g_maker_busy = true;
+    g_maker_work.notify_one();
+}
+void bm::stop_preview() {
+    if (!g_maker.joinable()) return;
+    { std::lock_guard<std::mutex> l(g_maker_lock); g_maker_stop = true; }
+    g_maker_work.notify_one();
+    g_maker.join();
 }
 
 extern "C" {

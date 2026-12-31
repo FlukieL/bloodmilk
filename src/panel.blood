@@ -69,7 +69,17 @@ pub struct Live {
     pub event: str
     pub upcoming: str
     pub upcoming_in: i64
+    /// Size of each text and image as last drawn, before turning. Texts are in shares of the
+    /// output's height, images in pixels. Zero = not drawn yet, or the file did not open.
+    pub words: Vec<Size> = []
+    /// Switched off with a hotkey.
+    pub texts_hidden: bool = false
+    pub pages_hidden: bool = false
+    pub pictures: Vec<Size> = []
 }
+
+@derive(std.Json)
+pub struct Size { pub w: f32, pub h: f32, pub failed: bool = false }
 
 @derive(std.Json)
 pub struct Note { pub t: str = "note", pub text: str }

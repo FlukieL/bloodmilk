@@ -60,7 +60,7 @@ void create() {
 
 @implementation BloodmilkPanel
 - (void)userContentController:(WKUserContentController *)c didReceiveScriptMessage:(WKScriptMessage *)m {
-    if ([m.body isKindOfClass:NSString.class]) bm::post_event('P', ((NSString *)m.body).UTF8String);
+    if ([m.body isKindOfClass:NSString.class]) bm::panel_said(((NSString *)m.body).UTF8String);
 }
 // The panel can change settings and files, so it may only ever show our own page.
 - (void)webView:(WKWebView *)w decidePolicyForNavigationAction:(WKNavigationAction *)a decisionHandler:(void (^)(WKNavigationActionPolicy))done {
