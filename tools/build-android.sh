@@ -44,11 +44,11 @@ echo 'building the native layer'
   "$root"/native/src/gpu_vulkan.cpp "$root"/native/src/unix/{host_sdl,system_unix,audio_unix}.cpp "$root"/native/src/android/bridge.cpp \
   "$sdl/lib/libSDL3.a" -landroid -llog -lGLESv1_CM -lGLESv2 -lEGL -lOpenSLES -ldl -lm -o "$libs/libbloodmilk_native.so"
 
-# Blood links a program for Android with the settings for Linux, so a copy of the source gets its own.
+# Blood gives an Android program only the libraries under `common`, so a copy of the source gets its own.
 echo 'building the Blood part'
 rm -rf "$work/blood"; mkdir -p "$work/blood/native/lib"; cp -R "$root/src" "$work/blood/src"; cp -R "$root/packaging" "$work/blood/packaging"
 cp "$libs/libbloodmilk_native.so" "$work/blood/native/lib/"
-sed '/linux: Link/,/}/s/libs: .*/libs: ["bloodmilk_native"]/' "$root/package.blood" > "$work/blood/package.blood"
+sed -e '/^        macos: Link/,/^    }$/{/^    }$/!d}' -e 's|// Built from native/src by.*|common: Link { lib_dirs: ["native/lib"], libs: ["bloodmilk_native"] }|' "$root/package.blood" > "$work/blood/package.blood"
 (cd "$work/blood" && PATH=$tools/blood-linux-x86_64:$PATH BLOOD_CC=$bin/clang blood build bloodmilk.android_main --emit cdylib --target aarch64-unknown-linux-android$api -o "$libs/libbloodmilk.so")
 
 cp "$tools/glslang-android/glslang" "$libs/libglslang.so"

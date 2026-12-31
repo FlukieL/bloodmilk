@@ -3,16 +3,19 @@
 #include <algorithm>
 #include <chrono>
 #include <cstring>
+#include <future>
+#include <memory>
 #include <mutex>
 #include <thread>
 
 using Clock = std::chrono::steady_clock;
 
 namespace {
+struct Run { std::atomic<bool> stop{false}; std::promise<void> ended; };
 struct Slot {
     std::mutex control;             // serialises open and close
     std::thread worker;
-    std::atomic<bool> stop{false};
+    std::shared_ptr<Run> now;       // what the worker is doing
     std::atomic<int> state{BM_AUDIO_CLOSED};
     std::mutex ring_lock;
     std::vector<float> ring = std::vector<float>(BM_AUDIO_RING * 2);
@@ -22,8 +25,13 @@ struct Slot {
 
     ~Slot() { shut(); }
     void shut() {
-        stop = true;
-        if (worker.joinable()) worker.join();
+        if (worker.joinable()) {
+            now->stop = true;
+            // macOS holds the worker while it asks for permission to hear the sound. Nobody should
+            // have to answer before they can close the app, so then it is left to end by itself.
+            if (now->ended.get_future().wait_for(std::chrono::seconds(1)) == std::future_status::ready) worker.join();
+            else worker.detach();
+        }
         state = BM_AUDIO_CLOSED;
     }
     void put(float l, float r) { ring[head * 2] = l; ring[head * 2 + 1] = r; head = (head + 1) % BM_AUDIO_RING; }
@@ -47,15 +55,16 @@ struct Slot {
         std::fill(ring.begin(), ring.end(), 0.f);
         at = 0; before[0] = before[1] = 0;
     }
-    void run(int kind, std::string id) {
-        while (!stop) {
-            const bool ok = bm::audio_capture(kind, id, stop, [this] { state = BM_AUDIO_RUNNING; },
-                                              [this](const float *d, size_t n, int c, double r) { push(d, n, c, r); });
+    void run(std::shared_ptr<Run> r, int kind, std::string id) {
+        while (!r->stop) {
+            const bool ok = bm::audio_capture(kind, id, r->stop, [&] { if (!r->stop) state = BM_AUDIO_RUNNING; },
+                                              [&](const float *d, size_t n, int c, double rate) { if (!r->stop) push(d, n, c, rate); });
+            if (r->stop) break;
             clear();
-            if (stop) break;
             state = BM_AUDIO_RETRYING;
-            for (int i = 0; !ok && i < 50 && !stop; i++) std::this_thread::sleep_for(std::chrono::milliseconds(10));
+            for (int i = 0; !ok && i < 50 && !r->stop; i++) std::this_thread::sleep_for(std::chrono::milliseconds(10));
         }
+        r->ended.set_value();
     }
 };
 std::mutex g_devices_lock;
@@ -95,9 +104,9 @@ int32_t bm_audio_open(int32_t slot, int32_t kind, const uint8_t *id, size_t len)
     std::lock_guard<std::mutex> g(s.control);
     s.shut();
     s.clear();
-    s.stop = false;
+    s.now = std::make_shared<Run>();
     s.state = BM_AUDIO_STARTING;
-    s.worker = std::thread(&Slot::run, &s, kind, id && len ? std::string((const char *)id, len) : std::string());
+    s.worker = std::thread(&Slot::run, &s, s.now, kind, id && len ? std::string((const char *)id, len) : std::string());
     return 0;
 }
 void bm_audio_close(int32_t slot) {

@@ -23,7 +23,7 @@ jobs:
       - name: Install what the desktop build needs, and a software graphics card
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq cmake ninja-build pkg-config libwebkit2gtk-4.1-dev libpulse-dev libcurl4-openssl-dev libwayland-dev libxkbcommon-dev libdecor-0-dev libx11-dev libxext-dev libxcursor-dev libxi-dev libxrandr-dev libxss-dev libxtst-dev libxfixes-dev mesa-vulkan-drivers xvfb
+          sudo apt-get install -y -qq cmake ninja-build pkg-config libwebkit2gtk-4.1-dev libpulse-dev libcurl4-openssl-dev libwayland-dev libxkbcommon-dev libdecor-0-dev libx11-dev libxext-dev libxcursor-dev libxi-dev libxrandr-dev libxss-dev libxtst-dev libxfixes-dev mesa-vulkan-drivers xvfb python3-pil
       - run: xvfb-run -a tools/build.sh
       - name: Blood tests
         run: PATH="$PWD/.tools/blood-linux-x86_64:$PATH" blood test
@@ -32,3 +32,11 @@ jobs:
         with:
           name: Bloodmilk-android
           path: dist/*.apk
+      - name: Let the emulator use the processor directly
+        run: sudo chmod 666 /dev/kvm
+      - name: Try it in the emulator
+        run: tests/try-android.sh
+        timeout-minutes: 14
+        continue-on-error: true # the emulator is no phone
+        env:
+          BLOODMILK_PRINT: 1
