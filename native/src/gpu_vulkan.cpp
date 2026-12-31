@@ -645,6 +645,14 @@ int32_t bm_pipe_create(const uint8_t *vert, size_t vn, const uint8_t *frag, size
         p->code[i].resize(len[i] / 4);
         memcpy(p->code[i].data(), src[i], len[i]);
         if (p->code[i][0] != 0x07230203) return bm::fail("not a SPIR-V shader");
+#ifdef __APPLE__
+        // Metal reads shaders as C++, where a GLSL name such as "friend" can be a keyword. Without names it makes up its own.
+        std::vector<uint32_t> &c = p->code[i];
+        size_t to = 5;
+        for (size_t at = 5, n; at < c.size() && (n = c[at] >> 16) && at + n <= c.size(); at += n)
+            if (const uint32_t op = c[at] & 0xffff; op != 5 && op != 6) { std::copy_n(c.begin() + (long)at, n, c.begin() + (long)to); to += n; } // OpName, OpMemberName
+        c.resize(to);
+#endif
     }
     p->fmt = fmt; p->blend = blend;
     if (g_pipe_threads.empty())

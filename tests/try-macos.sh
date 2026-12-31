@@ -20,4 +20,8 @@ if kill -0 $pid 2>/dev/null; then echo 'pass  still running with the control pan
 kill $pid 2>/dev/null; wait $pid 2>/dev/null
 cat "$out/panel.txt"
 [ -s "$out/two/settings.json" ] && echo 'pass  the control panel answered' || echo 'note  no settings were saved'
+# With BLOODMILK_PRINT, small copies go in the log as text, for looking at from elsewhere.
+if [ -n "${BLOODMILK_PRINT:-}" ]; then for p in "$out"/*.png; do
+  sips -Z 1000 -s format jpeg -s formatOptions 60 "$p" --out "$p.jpg" >/dev/null && { echo "picture $(basename "$p")"; base64 -i "$p.jpg" | tr -d '\n'; echo; }
+done; fi
 exit $bad
