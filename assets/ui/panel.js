@@ -127,7 +127,8 @@ function thumb(s) {
 }
 const title = t => t[0].toUpperCase() + t.slice(1);
 const allTags = () => [...new Set(ofKind('scene').flatMap(s => s.tags))].sort();
-const tagged = tags => ofKind('scene').filter(s => !s.error && s.tags.some(t => tags.includes(t)));
+const skips = id => S.skipped.includes(id);
+const tagged = tags => ofKind('scene').filter(s => !s.error && !skips(s.id) && s.tags.some(t => tags.includes(t)));
 const mixName = tags => tags.map(title).join(', ');
 const flip = (tags, t) => allTags().filter(x => x === t ? !tags.includes(x) : tags.includes(x));
 function chips(tags, choose, atLeast = 0) {
@@ -139,9 +140,32 @@ function refind() {
   $('tags').replaceChildren(chips(picked, now => { picked = now; refind(); }));
   const n = tagged(picked).length;
   $('mix').replaceChildren(...(picked.length ? [button(`Play these ${n}`, playMix, { className: 'main', id: 'play-mix', disabled: !n }), button('Clear tags', () => { picked = []; refind(); }, { className: 'quiet' }), el('span', {}, 'Scenes you add later with these tags join in.')] : []));
+  $('skips').replaceChildren(...skipNote());
   list.replaceChildren(...rows());
   if (had) $('tags').querySelector(`[data-tag="${CSS.escape(had)}"]`).focus();
 }
+// Leaves a scene out of the playlists that fill themselves, or lets it back in.
+function skip(id, out) { S.skipped = S.skipped.filter(x => x !== id); if (out) S.skipped.push(id); changed(); refind(); toast(out ? `${sceneName(id)} is left out of All scenes.` : `${sceneName(id)} is back in All scenes.`); }
+function skipNote() {
+  const n = ofKind('scene').filter(s => skips(s.id)).length;
+  return n ? [el('span', {}, `${n} left out of All scenes and tag playlists.`), button('Bring all back', () => { S.skipped = []; changed(); refind(); }, { className: 'quiet' })] : [el('span', {}, 'Right-click a scene to leave it out of All scenes.')];
+}
+// A small menu at the mouse, or at the button when a key opened it.
+function menu(e, items) {
+  e.preventDefault(); closeMenu();
+  const from = e.currentTarget.querySelector('button'), r = from.getBoundingClientRect(), key = !e.clientX && !e.clientY || e.button !== 2;
+  const box = el('div', { id: 'menu', role: 'menu', onkeydown: k => {
+    const all = [...box.children], step = { ArrowDown: 1, ArrowUp: -1 }[k.key];
+    if (step) { k.preventDefault(); all[(all.indexOf(document.activeElement) + step + all.length) % all.length].focus(); }
+    if (k.key === 'Escape' || k.key === 'Tab') { k.preventDefault(); closeMenu(); from.focus(); } } },
+    items.map(([label, run]) => el('button', { type: 'button', role: 'menuitem', onclick: () => { closeMenu(); run(); } }, label)));
+  document.body.append(box);
+  box.style.left = Math.max(4, Math.min(key ? r.left + 20 : e.clientX, innerWidth - box.offsetWidth - 6)) + 'px'; box.style.top = Math.max(4, Math.min(key ? r.bottom - 6 : e.clientY, innerHeight - box.offsetHeight - 6)) + 'px';
+  box.firstChild.focus({ focusVisible: key });
+}
+function closeMenu() { if ($('menu')) $('menu').remove(); }
+addEventListener('pointerdown', e => { if ($('menu') && !$('menu').contains(e.target)) closeMenu(); }, true);
+for (const k of ['blur', 'resize', 'wheel']) addEventListener(k, closeMenu);
 function playMix() {
   const tags = [...picked], name = mixName(tags), old = S.playlists.find(p => p.name === name);
   if (old) Object.assign(old, { tags, scenes: [], pins: [] }); else S.playlists.push({ ...structuredClone(playingList()), name, tags, scenes: [], pins: [] });
@@ -150,8 +174,8 @@ function playMix() {
 function rows() {
   const want = filter.trim().toLowerCase();
   const found = ofKind('scene').filter(s => (!picked.length || s.tags.some(t => picked.includes(t))) && (s.name + ' ' + s.tags.join(' ') + ' ' + s.author).toLowerCase().includes(want));
-  return found.length ? found.map(s => el('div', { className: 'item', draggable: true, ondragstart: e => { drag = { id: s.id }; e.dataTransfer.effectAllowed = 'copy'; e.dataTransfer.setData('text/plain', s.id); }, ondragend: dropped },
-    el('button', { type: 'button', 'data-scene': s.id, title: s.author ? 'Play. Made by ' + s.author : 'Play', className: 'play ' + (s.error ? 'bad ' : '') + (s.id === live.scene ? 'on' : ''), onclick: () => send('play', { id: s.id }) }, thumb(s), el('span', {}, s.name, el('span', { className: 'has' }, s.tags.map(t => el('i', { className: picked.includes(t) ? 'on' : '' }, title(t)))))),
+  return found.length ? found.map(s => el('div', { className: 'item' + (skips(s.id) ? ' skipped' : ''), oncontextmenu: e => menu(e, [['Play', () => send('play', { id: s.id })], ['Add to the playlist', () => place(s.id, Infinity)], skips(s.id) ? ['Put back in All scenes', () => skip(s.id, false)] : ['Leave out of All scenes', () => skip(s.id, true)]]), draggable: true, ondragstart: e => { drag = { id: s.id }; e.dataTransfer.effectAllowed = 'copy'; e.dataTransfer.setData('text/plain', s.id); }, ondragend: dropped },
+    el('button', { type: 'button', 'data-scene': s.id, title: s.author ? 'Play. Made by ' + s.author : 'Play', className: 'play ' + (s.error ? 'bad ' : '') + (s.id === live.scene ? 'on' : ''), onclick: () => send('play', { id: s.id }) }, thumb(s), el('span', {}, s.name, el('span', { className: 'has' }, skips(s.id) && el('i', { className: 'out' }, 'Left out'), s.tags.map(t => el('i', { className: picked.includes(t) ? 'on' : '' }, title(t)))))),
     button('+', () => { place(s.id, Infinity); }, { title: 'Add to the playlist', className: 'quiet', 'aria-label': `Add ${s.name} to the playlist` }))) : [el('p', {}, 'No scene fits.')];
 }
 function newDraft(p) { draft = { name: p.scenes.length && !p.tags.length ? p.name : '', scenes: [...p.scenes], pins: Object.fromEntries(p.pins.map(x => [x.scene, x.theme])), dirty: false }; }
@@ -225,7 +249,7 @@ const pages = {
     const scenes = ofKind('scene');
     return [el('div', { className: 'split' },
       el('section', { className: 'library box' }, el('h2', {}, `Scenes (${scenes.length})`),
-        el('input', { type: 'text', id: 'find', placeholder: 'Find a scene', value: filter, spellcheck: false, 'aria-label': 'Find a scene', oninput: e => { filter = e.target.value; list.replaceChildren(...rows()); } }), el('div', { id: 'tags' }), el('div', { className: 'mix', id: 'mix' }),
+        el('input', { type: 'text', id: 'find', placeholder: 'Find a scene', value: filter, spellcheck: false, 'aria-label': 'Find a scene', oninput: e => { filter = e.target.value; list.replaceChildren(...rows()); } }), el('div', { id: 'tags' }), el('div', { className: 'mix', id: 'mix' }), el('div', { className: 'mix', id: 'skips' }, skipNote()),
         list = el('div', { className: 'list', id: 'library' }, rows()), broken(scenes)),
       el('div', { className: 'side' }, boxes([el('h2', {}, 'Sliders for ' + (scenes.find(s => s.id === live.scene) || { name: 'this scene' }).name), sceneParams(live.scene)]), el('section', { id: 'builder', className: 'box' }, builder()),
         boxes([el('h2', {}, 'Add more'), el('p', {}, 'Drop a .glsl scene or transition file onto the picture window, or put it in one of these folders. Edits show up as soon as you save.'),
@@ -539,6 +563,19 @@ function ready() {
   let told = false; const tell = () => { if (!told) send('drawn'); told = true; };
   requestAnimationFrame(() => requestAnimationFrame(tell)); setTimeout(tell, 250);
 }
+// The sound bars. New levels come ten times a second, so each frame moves them part of the way: up quickly, down slowly.
+let gliding = 0;
+function levels() {
+  if (gliding) return;
+  const bars = () => [...document.querySelectorAll('[data-meter], #loud')]; if (!bars().length) return;
+  let was = performance.now();
+  const glide = now => {
+    const dt = Math.min(now - was, 100), all = bars(); was = now;
+    for (const p of all) { const k = p.dataset.meter, to = k ? (k[0] === 'm' ? live.main : live.layer)[+k[1]] : live.loud; p.value += (Math.min(to, p.max) - p.value) * (1 - Math.exp(-dt / (to > p.value ? 80 : 320))); }
+    gliding = all.length ? requestAnimationFrame(glide) : 0;
+  };
+  gliding = requestAnimationFrame(glide);
+}
 function receive(m) {
   if (m.t === 'full') { const first = !full; full = m; S = m.settings; paint(); if (draft && !draft.dirty) draft = null; draw(); if (first) ready(); }
   if (m.t === 'note') toast(m.text);
@@ -551,8 +588,7 @@ function receive(m) {
     $('left').textContent = m.left < 0 ? 'paused' : `next in ${Math.ceil(m.left)} s`;
     $('stats').textContent = `${Math.round(m.fps)} fps   GPU ${m.gpu_ms.toFixed(1)} ms   ${m.width} x ${m.height}` + (m.bpm ? `   ${Math.round(m.bpm)} bpm` : '') + (m.main_state === 3 ? '   Waiting for the audio device' : '');
     $('event').textContent = m.event ? `Now: ${m.event}` : m.upcoming ? `${m.upcoming} in ${span(m.upcoming_in)}` : '';
-    if ($('loud')) { $('loud').value = m.loud; $('loud-state').textContent = m.layer_shown > .5 ? 'Showing' : 'Hidden'; }
-    for (const p of document.querySelectorAll('[data-meter]')) p.value = (p.dataset.meter[0] === 'm' ? m.main : m.layer)[+p.dataset.meter[1]];
+    levels(); if ($('loud')) $('loud-state').textContent = m.layer_shown > .5 ? 'Showing' : 'Hidden';
     if (moved && tab === 'Scenes' && !drag && document.activeElement.id !== 'draft-name') draw();
   }
 }

@@ -233,6 +233,8 @@ pub struct Settings {
     pub themes: Vec<bloodmilk.theme.Theme> = []
     pub playlists: Vec<Playlist> = [Playlist {}]
     pub playlist: str = "All scenes"
+    /// Scene ids left out of playlists that fill themselves: All scenes, and those with tags.
+    pub skipped: Vec<str> = []
     pub auto: bool = true
     pub transition: Transition = Transition {}
     pub params: Vec<SceneParams> = []

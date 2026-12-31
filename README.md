@@ -73,6 +73,8 @@ Under **Scenes**, drag scenes from the list into the playlist, drag them into or
 
 Every scene has tags such as calm, retro or trippy. Pick some above the scene list and press **Play these** for a playlist that follows them. Scenes you add later join it by themselves when they have one of its tags.
 
+Right-click a scene and pick **Leave out of All scenes** to stop it coming up by itself, also in playlists made from tags. It still plays when you pick it or put it in a playlist by hand.
+
 ### Colours
 
 Each playlist can keep one colour scheme, go through several, pick at random, or make up new colours, with every scene or on a timer. Beside a scene in the playlist you can also choose the scheme it always uses.
