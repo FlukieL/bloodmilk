@@ -40,7 +40,7 @@ try {
   const says = () => js(`all('.hero [data-for], .hero .row').map(n => n.textContent).join(' / ')`); check('offers Windows on Windows', /Download for Windows.*Other versions/.test(await says()), await says());
   for (const [name, agent, touch] of [['Android', 'Mozilla/5.0 (Linux; Android 15; Pixel 9) AppleWebKit/537.36 Chrome/140.0 Mobile Safari/537.36', 5], ['macOS', 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 Version/18.0 Safari/605.1.15', 0], ['Linux', 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/140.0 Safari/537.36', 0], ['Windows', 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Version/18.0 Mobile/15E148 Safari/604.1', 5]]) {
     await cdp('Emulation.setUserAgentOverride', { userAgent: agent }); await cdp('Emulation.setTouchEmulationEnabled', { enabled: !!touch, maxTouchPoints: touch || 1 }); await cdp('Page.reload'); await sleep(1500);
-    const t = await says(); check(`offers ${name} to ${agent.match(/Android|Macintosh|X11|iPhone/)[0]}`, t.includes(`Download for ${name}`) && t.includes('Other versions'), t);
+    let t = ''; for (let i = 0; i < 40 && !t; i++) t = await js(`document.readyState === 'complete' && typeof all === 'function' ? all('.hero [data-for], .hero .row').map(n => n.textContent).join(' / ') : ''`) || await sleep(250) || ''; check(`offers ${name} to ${agent.match(/Android|Macintosh|X11|iPhone/)[0]}`, t.includes(`Download for ${name}`) && t.includes('Other versions'), t);
   }
   check('no errors on the page', !errors.length, errors.join('\n')); clearInterval(front);
 } catch (e) { check('the test ran', false, e.stack); }

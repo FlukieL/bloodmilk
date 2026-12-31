@@ -48,6 +48,10 @@ pub struct Scene {
     pub kind: Kind
     pub feedback: bool
     pub params: Vec<Param>
+    /// How large a layer's visual is around the middle, where the picture is 2 high. 0 = all of it.
+    pub frame: [f32; 2]
+    /// A layer that covers what is below, instead of adding light to it.
+    pub solid: bool
     pub path: str
     pub user: bool
     pub error: str
@@ -80,7 +84,7 @@ fn after(line: str, key: str) -> Option<str> {
 pub fn parse(id: str, path: str, user: bool, source: str) -> Scene {
     let s = Scene {
         id: id.clone(), name: id.clone(), author: "", tags: if user { ["yours"] } else { [] }, kind: .Scene, feedback: source.contains("vec4 warp("),
-        params: [], path: path.clone(), user, error: "", warp: 0, comp: 0, path_pipe: 0, stamp: 0,
+        params: [], frame: [0.0; 2], solid: false, path: path.clone(), user, error: "", warp: 0, comp: 0, path_pipe: 0, stamp: 0,
     }
     if source.contains("vec3 transition(") { s.kind = .Transition }
     for raw in source.lines() {
@@ -99,6 +103,11 @@ pub fn parse(id: str, path: str, user: bool, source: str) -> Scene {
         if after(line, "kind") is .Some(v) {
             if v == "layer" { s.kind = .Layer }
             if v == "event" { s.kind = .Event }
+        }
+        if after(line, "solid") is .Some(v) { s.solid = v == "yes" }
+        if after(line, "frame") is .Some(v) {
+            let sides = v.split(" ")
+            if sides.len() == 2 { for i in 0..2 { s.frame[i] = std.f32.clamp(std.num.parse_f32(sides[i]) ?? 0.0, 0.0, 8.0) } }
         }
         if after(line, "param") is .Some(v) && s.params.len() < 8 { s.params.push(param_of(v)) }
     }
@@ -168,9 +177,14 @@ fn entry_head(entry: str) -> str {
 /// zw, because 16-bit floats alone would make letters jump by whole pixels.
 const PATH_MAIN: str = "void main() { vec2 p = clamp(path(floor(gl_FragCoord.x) / 127.0), -8.0, 8.0), q = floor(p * 64.0) / 64.0; o_color = vec4(q, (p - q) * 64.0); }"
 
+/// Puts a layer where the user wants it: x, y, size and turn are in u_extra[0]. The scene itself
+/// is drawn at that size, so it stays sharp.
+const LAYER_MAIN: str = "void main() { vec4 at = u_extra[0]; vec2 d = (v_uv - at.xy) * vec2(ASPECT, 1.0); float c = cos(at.w), s = sin(at.w); d = vec2(d.x * c + d.y * s, d.y * c - d.x * s) / at.z; vec2 uv = d / vec2(ASPECT, 1.0) + 0.5; o_color = all(greaterThanEqual(uv, vec2(0.0))) && all(lessThanEqual(uv, vec2(1.0))) ? comp(uv) : vec4(0.0); }"
+
 /// The engine guarantees the ends, so a transition cannot leave a jump.
 fn entry_main(entry: str) -> str {
     if entry == "path" { return PATH_MAIN.clone() }
+    if entry == "layer" { return LAYER_MAIN.clone() }
     if entry != "transition" { return "void main() { o_color = $entry(v_uv); }" }
     "void main() { float t = PROGRESS; o_color = vec4(max(t <= 0.0 ? from(v_uv) : t >= 1.0 ? to(v_uv) : transition(v_uv, t), 0.0), 1.0); }"
 }
@@ -193,8 +207,8 @@ priv fn Library.load(mut lib: Library, id: str, path: str, user: bool) needs { s
     let source = std.sys.Fs.read_text(path) catch { _ => { return } }
     let s = parse(id, path, user, source)
     s.stamp = stamp_of(path)
-    let entry = if s.kind == .Transition { "transition" } else { "comp" }
-    if entry == "comp" && !source.contains("vec4 comp(") { s.error = "The file has no comp or transition function." }
+    let entry = if s.kind == .Transition { "transition" } else if s.kind == .Layer { "layer" } else { "comp" }
+    if entry != "transition" && !source.contains("vec4 comp(") { s.error = "The file has no comp or transition function." }
     if s.error.is_empty() {
         s.comp = lib.scene_pipe(source, entry) catch { Bad { message } => { s.error = message.clone(); 0 } }
     }
@@ -273,9 +287,10 @@ pub fn Library.playable(lib: Library, i: u64, kind: Kind) -> bool {
 }
 
 /// The ids a playlist can use, in its order. A playlist with tags plays every
-/// scene that has one of them, so new scenes join by themselves. `skipped` scenes only
+/// scene that has one of them, so new scenes join by themselves. One with neither plays every
+/// scene but those in `without`. `skipped` scenes only
 /// play where they were picked by hand, or when nothing else is left.
-pub fn Library.pool(lib: Library, wanted: Vec<str>, tags: Vec<str>, skipped: Vec<str>) -> Vec<str> {
+pub fn Library.pool(lib: Library, wanted: Vec<str>, tags: Vec<str>, without: Vec<str>, skipped: Vec<str>) -> Vec<str> {
     let out: Vec<str> = []
     for i in 0..lib.scenes.len() {
         if !lib.playable(i, .Scene) || skipped.contains(lib.scenes[i].id) { continue }
@@ -284,7 +299,7 @@ pub fn Library.pool(lib: Library, wanted: Vec<str>, tags: Vec<str>, skipped: Vec
     if !out.is_empty() { return out }
     for w in wanted { if lib.index(w) is .Some(i) && lib.playable(i, .Scene) { out.push(w.clone()) } }
     if !out.is_empty() { return out }
-    for i in 0..lib.scenes.len() { if lib.playable(i, .Scene) && !skipped.contains(lib.scenes[i].id) { out.push(lib.scenes[i].id.clone()) } }
+    for i in 0..lib.scenes.len() { if lib.playable(i, .Scene) && !skipped.contains(lib.scenes[i].id) && !without.contains(lib.scenes[i].id) { out.push(lib.scenes[i].id.clone()) } }
     if !out.is_empty() { return out }
     for i in 0..lib.scenes.len() { if lib.playable(i, .Scene) { out.push(lib.scenes[i].id.clone()) } }
     out
@@ -305,8 +320,8 @@ pub fn Library.install(mut lib: Library, path: str) -> str needs { std.sys.Fs, b
 }
 
 test "scene headers" {
-    let s = parse("x", "p", true, "// name: My Scene\n// kind: layer\n// param: Fade out 0.25\n// param: Plain\n\nvec4 comp(vec2 uv) {}\n// name: Late")
-    assert s.name == "My Scene" && s.kind == .Layer && !s.feedback
+    let s = parse("x", "p", true, "// name: My Scene\n// kind: layer\n// frame: 2 0.5\n// solid: yes\n// param: Fade out 0.25\n// param: Plain\n\nvec4 comp(vec2 uv) {}\n// name: Late")
+    assert s.name == "My Scene" && s.kind == .Layer && !s.feedback && s.solid && s.frame[1] == 0.5
     assert s.params.len() == 2 && s.params[0].name == "Fade out" && s.params[0].value == 0.25 && s.params[1].value == 0.5
     assert parse("y", "p", true, "vec4 warp(vec2 uv) {}").feedback
     assert parse("t", "p", true, "// name: T\nvec3 transition(vec2 uv, float t) {}").kind == .Transition

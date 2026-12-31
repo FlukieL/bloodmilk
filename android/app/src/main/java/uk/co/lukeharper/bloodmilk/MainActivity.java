@@ -61,7 +61,7 @@ import org.libsdl.app.SDLActivity;
 /** The Android side of Bloodmilk. native/src/android/bridge.cpp calls the static methods. */
 public class MainActivity extends SDLActivity {
     private static final String HOME = "https://panel.bloodmilk.example/";
-    private static final int ASK_SOUND = 71, ASK_CAPTURE = 72, ASK_FILES = 73;
+    private static final int ASK_SOUND = 71, ASK_CAPTURE = 72, ASK_FILES = 73, ASK_SAVE = 74;
     private static MainActivity me;
 
     @Override protected String[] getLibraries() { return new String[] {"bloodmilk_native"}; }
@@ -122,7 +122,16 @@ public class MainActivity extends SDLActivity {
         @JavascriptInterface public void post(String json) { panelSaid(json.getBytes(StandardCharsets.UTF_8)); }
         /** Asks again for whatever sound the user refused. Bloodmilk retries by itself, twice a second. */
         @JavascriptInterface public void askForSound() { captureRefused = false; askedCapture = false; askedSound = false; }
+        /** Lets the user choose where a file of settings goes. */
+        @JavascriptInterface public void save(String name, String text) {
+            onScreen(() -> {
+                me.saving = text;
+                try { me.startActivityForResult(new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("application/json").putExtra(Intent.EXTRA_TITLE, name), ASK_SAVE); }
+                catch (RuntimeException e) { me.saving = null; Toast.makeText(me, "This phone has nowhere to save the file.", Toast.LENGTH_LONG).show(); }
+            });
+        }
     }
+    private String saving;
 
     // ---- The touch controls ----
     private static Controls controls;
@@ -186,7 +195,8 @@ public class MainActivity extends SDLActivity {
             @Override public boolean onShowFileChooser(WebView v, ValueCallback<Uri[]> answer, FileChooserParams p) {
                 if (chosen != null) chosen.onReceiveValue(null);
                 chosen = answer;
-                Intent i = new Intent(Intent.ACTION_GET_CONTENT).addCategory(Intent.CATEGORY_OPENABLE).setType("image/*").putExtra(Intent.EXTRA_ALLOW_MULTIPLE, p.getMode() == FileChooserParams.MODE_OPEN_MULTIPLE);
+                boolean settings = String.join(",", p.getAcceptTypes()).contains("json"); // Android has no kind of file for them that every app knows
+                Intent i = new Intent(Intent.ACTION_GET_CONTENT).addCategory(Intent.CATEGORY_OPENABLE).setType(settings ? "*/*" : "image/*").putExtra(Intent.EXTRA_ALLOW_MULTIPLE, p.getMode() == FileChooserParams.MODE_OPEN_MULTIPLE);
                 try { startActivityForResult(i, ASK_FILES); } catch (RuntimeException e) { chosen = null; return false; }
                 return true;
             }
@@ -376,6 +386,16 @@ public class MainActivity extends SDLActivity {
 
     @Override protected void onActivityResult(int request, int result, Intent data) {
         super.onActivityResult(request, result, data);
+        if (request == ASK_SAVE) {
+            String text = saving;
+            saving = null;
+            if (text == null || result != Activity.RESULT_OK || data == null || data.getData() == null) return;
+            String said = "Settings exported.";
+            try (OutputStream o = getContentResolver().openOutputStream(data.getData(), "wt")) { o.write(text.getBytes(StandardCharsets.UTF_8)); }
+            catch (IOException | RuntimeException e) { said = "The settings could not be exported."; }
+            Toast.makeText(this, said, Toast.LENGTH_LONG).show();
+            return;
+        }
         if (request == ASK_FILES && chosen != null) {
             Uri[] got = null;
             if (result == Activity.RESULT_OK && data != null) {

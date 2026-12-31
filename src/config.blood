@@ -92,6 +92,8 @@ pub struct Playlist {
     pub name: str = "All scenes"
     /// Scene ids. Empty means every scene.
     pub scenes: Vec<str> = []
+    /// Scene ids that a playlist of every scene leaves out.
+    pub without: Vec<str> = []
     /// With tags, it plays every scene that has one of them, and `scenes` is not used.
     pub tags: Vec<str> = []
     pub shuffle: bool = true
@@ -108,6 +110,9 @@ pub struct Playlist {
     /// Scenes that always bring a scheme of their own.
     pub pins: Vec<Pin> = []
 }
+
+/// What a new copy plays: every scene, new ones included, but these two.
+fn usual() -> Playlist { Playlist { name: "Default", without: ["fuzzy_friends", "jump_quest"] } }
 
 @derive(std.Json)
 pub struct Pin { pub scene: str = "", pub theme: str = "" }
@@ -127,6 +132,14 @@ pub struct Layer {
     pub scene: str = "layer_halo"
     pub opacity: f32 = 0.9
     pub additive: bool = true
+    /// Its middle, in shares of the picture, and its size, where 1 fills the picture.
+    pub x: f32 = 0.5
+    pub y: f32 = 0.5
+    pub size: f32 = 1.0
+    /// Degrees, clockwise.
+    pub turn: f32 = 0.0
+    /// How much it grows on a beat of its own sound.
+    pub pulse: f32 = 0.0
     /// Only show it while its own sound is at least `threshold` loud.
     pub when_loud: bool = false
     /// 0 = -60 dB, 1 = as loud as sound gets.
@@ -240,6 +253,15 @@ pub struct Image {
     pub crop: Vec<f32> = [0.0, 0.0, 0.0, 0.0]
     pub tint: f32 = 0.0
     pub pulse: f32 = 0.0
+    /// Shape and marquee, the same as for a text.
+    pub follow: str = ""
+    pub radius: f32 = 0.6
+    pub offset: f32 = 0.6
+    pub travel: f32 = 0.0
+    pub repeat: bool = false
+    pub scroll: str = ""
+    pub scroll_speed: f32 = 0.15
+    pub scroll_gap: f32 = 0.1
     pub timed: bool = false
     pub every: f32 = 300.0
     pub stay: f32 = 60.0
@@ -306,8 +328,10 @@ pub struct Settings {
     pub audio: AudioIn = AudioIn {}
     pub look: Look = Look {}
     pub themes: Vec<bloodmilk.theme.Theme> = []
-    pub playlists: Vec<Playlist> = [Playlist {}]
-    pub playlist: str = "All scenes"
+    pub playlists: Vec<Playlist> = [Playlist {}, usual()]
+    pub playlist: str = "Default"
+    /// Whether "Default" was added to settings from before 0.7.0, so that deleting it lasts.
+    pub usual_added: bool = false
     /// Scene ids left out of playlists that fill themselves: All scenes, and those with tags.
     pub skipped: Vec<str> = []
     pub auto: bool = true
@@ -341,6 +365,14 @@ fn fix(x: f32, lo: f32, hi: f32) -> f32 {
 }
 
 /// Brings hand-edited or damaged values back into range.
+/// Always leaves a twentieth of the width and height.
+fn trim(mut crop: Vec<f32>) {
+    for i in 0..2 {
+        crop[i] = fix(crop[i], 0.0, 0.95)
+        crop[i + 2] = fix(crop[i + 2], 0.0, 0.95 - crop[i])
+    }
+}
+
 pub fn Settings.tidy(mut s: Settings) {
     s.output.width = clamp_i(s.output.width, 160, 8192)
     s.output.height = clamp_i(s.output.height, 90, 8192)
@@ -360,10 +392,22 @@ pub fn Settings.tidy(mut s: Settings) {
     s.audio.layer.gain = fix(s.audio.layer.gain, 0.0, 20.0)
     s.transition.seconds = fix(s.transition.seconds, 0.0, 30.0)
     if s.playlists.is_empty() { s.playlists.push(Playlist {}) }
+    if !s.usual_added {
+        let known = false
+        for p in s.playlists { if p.name == "Default" { known = true } }
+        if !known { s.playlists.push(usual()) }
+        s.usual_added = true
+    }
     for p in mut s.playlists {
         p.seconds = fix(p.seconds, 2.0, 86400.0)
         p.color_seconds = fix(p.color_seconds, 0.0, 86400.0)
     }
+    s.layer.opacity = fix(s.layer.opacity, 0.0, 1.0)
+    s.layer.x = fix(s.layer.x, -1.0, 2.0)
+    s.layer.y = fix(s.layer.y, -1.0, 2.0)
+    s.layer.size = fix(s.layer.size, 0.05, 4.0)
+    s.layer.turn = fix(s.layer.turn, -360.0, 360.0)
+    s.layer.pulse = fix(s.layer.pulse, 0.0, 1.0)
     s.layer.threshold = fix(s.layer.threshold, 0.0, 1.0)
     s.layer.hold = fix(s.layer.hold, 0.0, 60.0)
     let words: Vec<Text> = []
@@ -387,7 +431,12 @@ pub fn Settings.tidy(mut s: Settings) {
         m.stay = fix(m.stay, 1.0, 86400.0)
         m.fade = fix(m.fade, 0.0, 60.0)
         while m.crop.len() < 4 { m.crop.push(0.0) }
-        for c in mut m.crop { c = fix(c, 0.0, 0.49) }
+        m.radius = fix(m.radius, 0.05, 2.0)
+        m.offset = fix(m.offset, -4.0, 4.0)
+        m.travel = fix(m.travel, -2.0, 2.0)
+        m.scroll_speed = fix(m.scroll_speed, 0.0, 5.0)
+        m.scroll_gap = fix(m.scroll_gap, 0.0, 4.0)
+        trim(mut m.crop)
     }
     for t in mut s.texts {
         t.turn = fix(t.turn, -360.0, 360.0)
@@ -411,12 +460,18 @@ pub fn Settings.tidy(mut s: Settings) {
         b.scale = fix(b.scale, 0.01, 4.0)
         b.turn = fix(b.turn, -360.0, 360.0)
         while b.crop.len() < 4 { b.crop.push(0.0) }
-        for c in mut b.crop { c = fix(c, 0.0, 0.49) }
+        trim(mut b.crop)
     }
     for e in mut s.events {
         e.seconds = clamp_i(e.seconds, 1, 86400)
         e.countdown = clamp_i(e.countdown, 0, 3600)
     }
+}
+
+/// Reads an exported file. Any other JSON would read as settings with nothing but defaults, so it has to look like one.
+pub fn exported(text: str) -> Option<Settings> {
+    for part in ["\"perf\"", "\"look\"", "\"playlists\"", "\"texts\""] { if !text.contains(part) { return .None } }
+    .Some(std.json.decode<Settings>(text) catch { _ => { return .None } })
 }
 
 pub fn Settings.current_playlist(s: Settings) -> Playlist {
@@ -447,6 +502,12 @@ test "settings survive a round trip and old files" {
     assert old.perf.fps == 144 && old.perf.vsync && old.events.len() == 4
 }
 
+test "only exported settings can be imported" {
+    let s = Settings { playlist: "Mine" }
+    assert exported(std.json.encode(s)) is .Some(back) && back.playlist == "Mine"
+    assert exported("{}").is_none() && exported("{\"perf\":1,\"look\":2,\"playlists\":3,\"texts\":4}").is_none() && exported("no").is_none()
+}
+
 test "a picture in the texts becomes an image" {
     let s = std.json.decode<Settings>("{\"texts\":[{\"image\":\"a.png\",\"size\":0.25,\"x\":0.2},{\"text\":\"hi\"},{\"image\":\"b.png\",\"scroll\":\"left\"}]}")?
     s.tidy()
@@ -455,9 +516,19 @@ test "a picture in the texts becomes an image" {
     assert s.texts.len() == 2 && s.texts[0].text == "hi" && s.texts[1].image == "b.png"
 }
 
+test "older settings get the Default playlist once and keep playing their own" {
+    let s = std.json.decode<Settings>("{\"playlists\":[{\"name\":\"All scenes\"},{\"name\":\"Mine\"}],\"playlist\":\"Mine\"}")?
+    s.tidy()
+    assert s.playlists.len() == 3 && s.playlists[2].without.len() == 2 && s.current_playlist().name == "Mine"
+    let _ = try s.playlists.pop()
+    s.tidy()
+    assert s.playlists.len() == 2
+    assert Settings {}.current_playlist().name == "Default"
+}
+
 test "tidy repairs bad values" {
     let s = std.json.decode<Settings>("{\"perf\":{\"fps\":5,\"scale\":99},\"playlists\":[],\"browsers\":[{\"crop\":[2]}]}")?
     s.tidy()
-    assert s.perf.fps == 10 && s.perf.scale == 2.0 && s.playlists.len() == 1
-    assert s.browsers[0].crop.len() == 4 && s.browsers[0].crop[0] < 0.5
+    assert s.perf.fps == 10 && s.perf.scale == 2.0 && s.playlists.len() == 2
+    assert s.browsers[0].crop.len() == 4 && s.browsers[0].crop[0] <= 0.95
 }

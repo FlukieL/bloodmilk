@@ -10,7 +10,7 @@ A music visualiser for Windows in the spirit of Milkdrop. It listens to whatever
 
 This is an alpha version. Expect rough edges.
 
-- 36 scenes, 3 overlay layers, 4 event effects and 10 transitions. Each is [one text file](docs/SCENES.md) you can edit live and share.
+- 41 scenes, 13 second layer visuals, 4 event effects and 10 transitions. Each is [one text file](docs/SCENES.md) you can edit live and share.
 - Reacts to any output or input device, with beat detection. A second layer can react to its own input, such as a microphone.
 - 10 colour schemes that apply to every scene, plus your own and random ones.
 - Text, images and web pages on top, arranged with the mouse on a live preview: drag, resize and turn. Images and pages can be see-through, or lose a coloured, dark or light background.
@@ -93,7 +93,7 @@ Change any of them under **Keys** in the settings.
 
 ### Playlists and tags
 
-Under **Scenes**, drag scenes from the list into the playlist, drag them into order, give it a name and save.
+Under **Scenes**, drag scenes from the list into the playlist, drag them into order, give it a name and save. Two playlists are there from the start: **All scenes**, and **Default**, which leaves out Fuzzy Friends and Jump Quest.
 
 Every scene has tags such as calm, retro or trippy. Pick some above the scene list and press **Play these** for a playlist that follows them. Scenes you add later join it by themselves when they have one of its tags.
 
@@ -107,9 +107,15 @@ Each playlist can keep one colour scheme, go through several, pick at random, or
 
 Under **Text**, set **Shape** to follow the scene, and the words bend around what is on screen, such as the edge of the record or the sun. A circle and a moving wave work in every scene. Straight text can run as a marquee: pick a direction under **Marquee**, then its speed, and whether it repeats without a break. A marquee also loops along a shape, at full size however long the text is. Click the font to search every font installed on the PC, each shown in its own letters. Turn on **Come and go** to have a text fade in for a while and leave again, such as one minute every five minutes.
 
+### Images and web pages
+
+Under **Overlays**, an image can follow a shape or run as a marquee in the same ways as text. To crop an image or a web page, hold the right mouse button on it. Drag an edge to pull it in or back out, or drag across the middle to draw round the part you want to keep.
+
 ### Second layer
 
-Under **Audio**, **Only when it is loud** hides the second layer until its input passes the level you set.
+An extra visual on top of the scene, such as singing lips, needle meters or a neon frame, with its own sound. Under **Overlays**, press **Second layer**, pick a visual, then drag it where you want it. Its corners resize it and the round handle turns it.
+
+Under **Audio**, choose what it listens to. **Only when it is loud** hides the second layer until its input passes the level you set.
 
 ### The settings window
 
@@ -121,7 +127,9 @@ Bloodmilk follows your display. If it stays lower, look under **Performance**: i
 
 ### Your files
 
-Settings, your scenes and screenshots are in `%APPDATA%\Bloodmilk`. Uninstalling leaves that folder.
+Settings, your scenes, screenshots and exports are in `%APPDATA%\Bloodmilk`. Uninstalling leaves that folder.
+
+**Export settings** under **About** puts every setting in one file, including playlists, text, overlays and events. To use it here or on another PC, press **Import settings** or drop the file onto the picture. Your settings from before are kept in the exports folder. Pictures and your own scenes are not in the file. Web page addresses are, so check for private links before you share it.
 
 ## Privacy
 

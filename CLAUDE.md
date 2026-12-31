@@ -28,6 +28,7 @@ Blood is new and its compiler is pinned at 0.0.28. Do not guess syntax or librar
 - The uniform block is written twice, in `assets/shaders/common.glsl` and by offset in `src/gfx.blood`. Change both.
 - New setting: add a field with a default to `src/config.blood`, clamp it in `Settings.tidy`, and add a control in `assets/ui/panel.js`. Never rename a setting, since old files must keep loading.
 - New scene or transition: add one file to `assets/scenes` or `assets/transitions`. Nothing else needs to change. For its small picture in the control panel, run `--tour build/shots`, then `tools/thumbs.ps1`.
+- New second layer visual: name it `layer_*.glsl` and draw it around the middle, with a `// frame:` line. The app moves, resizes and turns it (`LAYER_MAIN` in `src/scenes.blood`). For its small picture, photograph it over a dark scene, then run `tools/thumbs.ps1 -In FOLDER -Only '^layer_'`.
 - New hotkey: add it to `actions()` in `src/keys.blood` and to `App.perform` in `src/app.blood`. Do not rename action ids. Key names are made in both `native/src/host_win32.cpp` and `assets/ui/panel.js`.
 - Trails (`warp`) must use `STEP` and `keep()`, so they look the same at every frame rate.
 - File names of scenes and transitions are their ids and are saved in people's playlists. Do not rename them.

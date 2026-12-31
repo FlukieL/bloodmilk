@@ -59,6 +59,8 @@ try {
   ok('scenes listed', await js('full.scenes.length') >= 45, await js('full.scenes.length'));
   for (const t of await js('Object.keys(pages)')) { await js(`tab = '${t}'; draw()`); await sleep(150); await picture('panel-' + t); ok('tab ' + t, await js(`document.querySelectorAll('#page h2').length > 0`)); }
 
+  ok('a new copy plays the Default playlist', await js(`S.playlist === 'Default' && S.playlists.map(p => p.name).join() === 'All scenes,Default' && S.playlists[1].without.join() === 'fuzzy_friends,jump_quest'`));
+  await js(`S.playlists[1].without = ofKind('scene').map(s => s.id).filter(id => id !== 'silk_flow' && id !== 'glass_cells'); again(); send('play', { id: 'silk_flow' })`); await until(() => js(`live.scene === 'silk_flow'`)); await sleep(400); await js(`send('next')`); ok('a playlist skips what it is without', await until(() => js(`live.scene === 'glass_cells'`)), await js('live.scene')); await js(`S.playlists[1].without = ['fuzzy_friends', 'jump_quest']; again()`);
   await js(`tab = 'Scenes'; draw(); document.querySelector('[data-scene=neon_highway]').click()`);
   ok('clicking a scene plays it', await until(() => js(`live.scene === 'neon_highway'`)));
   ok('every scene has a small picture', await until(() => js(`document.querySelectorAll('#library .item').length === document.querySelectorAll('#library img').length`)));
@@ -238,6 +240,14 @@ try {
   await js(`document.getElementById('maximize').click()`); ok('the title bar maximizes', await until(() => js(`document.body.classList.contains('big')`)) && await until(() => saved().controls?.maximized)); await picture('panel-maximized');
   await js(`document.getElementById('maximize').click()`); ok('and restores', await until(() => js(`!document.body.classList.contains('big')`)) && await until(() => saved().controls?.maximized === false));
 
+  // Settings in a file. The button would also open the folder, so only its command is sent.
+  const out = join(data, 'exports'), files = () => existsSync(out) ? readdirSync(out) : [];
+  await js(`S.look.theme = 'Mono'; tab = 'About'; draw(); send('settings', { settings: S }); send('export')`); await until(() => files().length === 1); const file = join(out, files()[0]), sent = JSON.parse(readFileSync(file, 'utf8')); await sleep(600); await picture('panel-export');
+  ok('settings are exported', /^Bloodmilk settings \d{4}-\d\d-\d\d \d\d\.\d\d\.\d\d\.json$/.test(files()[0]) && sent.look.theme === 'Mono' && sent.playlists.length === saved().playlists.length, files()[0]);
+  const choose = async path => { await js(`(() => { const n = document.createElement('input'); n.type = 'file'; n.id = 'import-test'; n.onchange = () => { host.postMessageWithAdditionalObjects('files', n.files); n.remove(); }; document.body.append(n); })()`); const { result: { result: { objectId } } } = await cdp('Runtime.evaluate', { expression: `document.getElementById('import-test')` }); await cdp('DOM.setFileInputFiles', { files: [path], objectId }); };
+  sent.look.theme = 'Synthwave'; sent.playlist = 'Imported'; sent.playlists.push({ ...sent.playlists[0], name: 'Imported' }); sent.updates.repo = 'someone/else'; writeFileSync(file, JSON.stringify(sent)); await choose(file);
+  ok('and imported', await until(() => js(`S.look.theme === 'Synthwave' && S.playlist === 'Imported' && S.updates.repo !== 'someone/else'`))); const oldOne = files().find(f => f.startsWith('Before import')); ok('the ones from before are kept', !!oldOne && JSON.parse(readFileSync(join(out, oldOne), 'utf8')).look.theme === 'Mono', oldOne);
+  const odd = join(data, 'odd.json'); writeFileSync(odd, '{"a":1}'); await choose(odd); await sleep(700); ok('other files change nothing', await js(`S.look.theme === 'Synthwave'`) && files().length === 2);
   await js(`send('reset')`); ok('reset', await until(() => js(`S.look.theme === 'Bloodmilk' && S.events.length === 4`)));
   await js(`tab = 'Events'; openCards.add('e0'); draw()`); await sleep(200); await picture('panel-events-open');
   ok('no script errors in the panel', errors.length === 0, errors.join('\n'));

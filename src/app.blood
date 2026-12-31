@@ -149,6 +149,44 @@ pub fn App.save(mut a: App) needs { std.sys.Fs, bloodmilk.native.Host } {
     std.sys.Fs.write_atomic("${a.lib.data}/settings.json", text) catch { _ => { note("Your settings could not be saved.") } }
 }
 
+fn two(n: i64) -> str { if n < 10 { "0$n" } else { "$n" } }
+
+/// Writes every setting to a new file in the exports folder. Empty when that fails.
+priv fn App.write_out(a: App, name: str) -> str needs { std.sys.Fs, bloodmilk.native.Host } {
+    let folder = "${a.lib.data}/exports"
+    let _ = try std.sys.Fs.make_dir_all(folder)
+    let m = moment().0
+    let file = "$name ${m.year}-${two(m.month)}-${two(m.day)} ${two(m.hour)}.${two(m.minute)}.${two(m.second)}.json"
+    let text = std.json.format_pretty(std.json.encode(a.set)) ?? std.json.encode(a.set)
+    std.sys.Fs.write_atomic("$folder/$file", text) catch { _ => { return "" } }
+    file
+}
+
+/// Takes over an exported file, after writing the present settings out beside the exports.
+priv fn App.take_in(mut a: App, path: str) needs { std.sys.Fs, bloodmilk.native.Audio, bloodmilk.native.Gpu, bloodmilk.native.Host } {
+    let text = std.sys.Fs.read_text(path) catch { _ => {
+        note("That file could not be read.")
+        return
+    } }
+    let next = match bloodmilk.config.exported(text) {
+        .Some(s) => s
+        .None => {
+            note("That is not a file of Bloodmilk settings.")
+            return
+        }
+    }
+    if a.write_out("Before import").is_empty() {
+        note("Nothing was imported, because your present settings could not be kept first.")
+        return
+    }
+    // These belong to this PC, and a file must never choose where updates come from.
+    next.updates.repo = a.set.updates.repo.clone()
+    next.output.fullscreen = a.fullscreen
+    a.apply(move next, false)
+    a.touch()
+    note("Settings imported. The ones you had are in the exports folder.")
+}
+
 fn listen(slot: i32, s: bloodmilk.config.Source) needs { bloodmilk.native.Audio } {
     if s.on { let _ = bloodmilk.native.Audio.open(slot, s.kind, s.id) } else { bloodmilk.native.Audio.close(slot) }
 }
@@ -194,7 +232,7 @@ pub fn App.apply(mut a: App, move next: bloodmilk.config.Settings, first: bool) 
     a.set = move next
     a.set_pace()
     // Another playlist starts at once, and a scene just left out goes, unless the scene on screen is in it.
-    if (switched || left_out) && !a.cast.is_empty() && !a.lib.pool(list.scenes, list.tags, a.set.skipped).contains(a.showing()) { a.step(1) }
+    if (switched || left_out) && !a.cast.is_empty() && !a.lib.pool(list.scenes, list.tags, list.without, a.set.skipped).contains(a.showing()) { a.step(1) }
 }
 
 /// The display's rate in whole Hz.
@@ -325,7 +363,7 @@ pub fn App.step(mut a: App, by: i64) needs { bloodmilk.native.Gpu } {
             }
         }
     }
-    let pool = a.lib.pool(list.scenes, list.tags, a.set.skipped)
+    let pool = a.lib.pool(list.scenes, list.tags, list.without, a.set.skipped)
     if bloodmilk.show.next_scene(pool, cur, list.shuffle, by, mut a.rng) is .Some(id) {
         if by > 0 {
             a.history.push(cur.clone())
@@ -350,7 +388,7 @@ pub fn App.send_full(mut a: App) needs { bloodmilk.native.Audio, bloodmilk.nativ
     for s in a.lib.scenes {
         scenes.push(bloodmilk.panel.SceneInfo {
             id: s.id.clone(), name: s.name.clone(), author: s.author.clone(), tags: s.tags.clone(), kind: bloodmilk.panel.kind_name(s.kind),
-            user: s.user, error: s.error.clone(), params: s.params.clone(),
+            user: s.user, error: s.error.clone(), params: s.params.clone(), frame: [s.frame[0], s.frame[1]], solid: s.solid,
         })
     }
     let g = bloodmilk.native.Gpu.name(mut b)
@@ -606,6 +644,8 @@ pub fn App.draw(mut a: App, w: i32, h: i32, dt: f32) needs { bloodmilk.native.Gp
         a.layer.truncate(0)
         a.layer.push(bloodmilk.gfx.Actor.new(a.set.layer.scene, 1, 0.0, mut a.rng))
     }
+    let spot = a.set.layer.clone()
+    a.stage.place = [spot.x, spot.y, std.f32.max(spot.size * (1.0 + spot.pulse * a.side.beat * 0.35), 0.01), spot.turn / 360.0 * std.f32.TAU]
     let layer = if side { a.act("layer", 0, dt) } else { 0 }
     let effect = if a.effect.is_empty() { 0 } else { a.act("effect", 0, dt) }
 
@@ -621,9 +661,9 @@ pub fn App.draw(mut a: App, w: i32, h: i32, dt: f32) needs { bloodmilk.native.Gp
     if !a.hide_browsers {
         for i in 0..a.set.browsers.len() { if a.set.browsers[i].on { a.stage.browser(i.to_i32(), a.set.browsers[i], beat) } }
     }
-    a.stage.keep_pictures(a.images.len())
+    a.stage.keep_pictures(a.images.len(), texts.len() + 1 + a.images.len())
     if !a.hide_text {
-        for i in 0..a.images.len() { if a.images[i].on { a.stage.picture(i, a.images[i], beat) } }
+        for i in 0..a.images.len() { if a.images[i].on { a.stage.picture(i, texts.len() + 1 + i, a.images[i], beat) } }
         for i in 0..texts.len() { if texts[i].on { a.stage.text(i, texts[i], 0, w, h, 1.0, beat) } }
     }
     let extra = texts.len()
@@ -973,10 +1013,13 @@ pub fn App.command(mut a: App, json: str) needs { std.sys.Fs, bloodmilk.native.A
             a.hide_browsers = false
         }
         "replace" => { a.replacing = c.index }
-        "folder" => { if c.id == "scenes" || c.id == "transitions" || c.id == "screenshots" {
+        "folder" => { if c.id == "scenes" || c.id == "transitions" || c.id == "screenshots" || c.id == "exports" {
             let _ = try std.sys.Fs.make_dir_all("${a.lib.data}/${c.id}")
             let _ = bloodmilk.native.Host.open_folder("${a.lib.data}/${c.id}".replace("/", "\\"))
         } }
+        "export" => {
+            note(if a.write_out("Bloodmilk settings").is_empty() { "The settings could not be exported." } else { "Settings exported." })
+        }
         "reset" => {
             let fresh = bloodmilk.config.Settings {}
             if a.touch {
@@ -1018,6 +1061,8 @@ pub fn App.dropped(mut a: App, path: str) needs { std.sys.Fs, bloodmilk.native.A
             a.set.images.push(bloodmilk.config.Image { file: path.clone() })
         }
         a.touch()
+    } else if low.ends_with(".json") {
+        a.take_in(path)
     } else {
         let name = a.lib.install(path) catch { bloodmilk.scenes.Bad { message } => {
             note(message)

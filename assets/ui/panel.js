@@ -150,7 +150,7 @@ function refind() {
 function skip(id, out) { S.skipped = S.skipped.filter(x => x !== id); if (out) S.skipped.push(id); changed(); refind(); toast(out ? `${sceneName(id)} is left out of All scenes.` : `${sceneName(id)} is back in All scenes.`); }
 function skipNote() {
   const n = ofKind('scene').filter(s => skips(s.id)).length;
-  return n ? [el('span', {}, `${n} left out of All scenes and tag playlists.`), button('Bring all back', () => { S.skipped = []; changed(); refind(); }, { className: 'quiet' })] : [el('span', {}, `${matchMedia('(pointer: coarse)').matches ? 'Hold' : 'Right-click'} a scene to leave it out of All scenes.`)];
+  return n ? [el('span', {}, `${n} left out of All scenes and tag playlists.`), button('Bring all back', () => { S.skipped = []; changed(); refind(); }, { className: 'quiet' })] : [];
 }
 // A small menu at the mouse, or at the button when a key opened it.
 function menu(e, items) {
@@ -170,7 +170,7 @@ addEventListener('pointerdown', e => { if ($('menu') && !$('menu').contains(e.ta
 for (const k of ['blur', 'resize', 'wheel']) addEventListener(k, closeMenu);
 function playMix() {
   const tags = [...picked], name = mixName(tags), old = S.playlists.find(p => p.name === name);
-  if (old) Object.assign(old, { tags, scenes: [], pins: [] }); else S.playlists.push({ ...structuredClone(playingList()), name, tags, scenes: [], pins: [] });
+  if (old) Object.assign(old, { tags, scenes: [], without: [], pins: [] }); else S.playlists.push({ ...structuredClone(playingList()), name, tags, scenes: [], without: [], pins: [] });
   S.playlist = name; S.auto = true; draft = null; again(); toast(`Playing "${name}". It is saved under Playlists.`);
 }
 function rows() {
@@ -194,7 +194,7 @@ function saveDraft() {
   if (!name) do name = 'Playlist ' + ++n; while (S.playlists.some(p => p.name === name));
   const old = S.playlists.find(p => p.name === name), now = S.playlists.find(p => p.name === S.playlist) || S.playlists[0];
   const pins = draft.scenes.filter(id => draft.pins[id]).map(id => ({ scene: id, theme: draft.pins[id] }));
-  if (old) Object.assign(old, { scenes: [...draft.scenes], pins, tags: [] }); else S.playlists.push({ ...structuredClone(now), name, scenes: [...draft.scenes], pins, tags: [] });
+  if (old) Object.assign(old, { scenes: [...draft.scenes], without: [], pins, tags: [] }); else S.playlists.push({ ...structuredClone(now), name, scenes: [...draft.scenes], without: [], pins, tags: [] });
   S.playlist = name; draft = null; again(); toast(`Saved and playing "${name}".`);
 }
 function builder() {
@@ -247,39 +247,51 @@ window.addEventListener('keydown', e => {
 }, true);
 
 // ---- Text, images and web pages: arranged by hand on a live picture ----
-const KINDS = { page: ['browsers', 'Web page'], image: ['images', 'Image'], text: ['texts', 'Text'] }; // in the order they are drawn
+const KINDS = { layer: ['', 'Second layer'], page: ['browsers', 'Web page'], image: ['images', 'Image'], text: ['texts', 'Text'] }; // in the order they are drawn
 let sel = null, stage = null, shapes = {}, past = [], asked = 0, dropAt = null, jump = false;
-const listOf = k => S[KINDS[k][0]], itemOf = s => s && listOf(s.kind)[s.i], same = (a, b) => !!a && !!b && a.kind === b.kind && a.i === b.i;
+// There is one second layer, always there and switched on under Audio. Here it looks like the other things.
+const second = Object.defineProperties({}, Object.fromEntries(['on', 'scene', 'x', 'y', 'size', 'turn'].map(k => { const at = () => k === 'on' ? S.audio.layer : S.layer; return [k, { enumerable: true, get: () => at()[k], set: v => { at()[k] = v; } }]; })));
+const visual = () => full.scenes.find(s => s.id === S.layer.scene) || { name: 'Nothing', frame: [0, 0], params: [] };
+const listOf = k => k === 'layer' ? [second] : S[KINDS[k][0]], itemOf = s => s && listOf(s.kind)[s.i], same = (a, b) => !!a && !!b && a.kind === b.kind && a.i === b.i;
 const things = () => Object.keys(KINDS).flatMap(kind => listOf(kind).map((o, i) => ({ kind, i })));
-const nameOf = s => { const o = itemOf(s); return s.kind === 'page' ? o.name || 'Web page' : (s.kind === 'image' ? o.file : o.image || o.text).split(s.kind === 'image' || o.image ? /[\\/]/ : '\n').filter(Boolean)[s.kind === 'image' || o.image ? 'pop' : 'shift']() || 'Empty'; };
+const nameOf = s => { const o = itemOf(s); return s.kind === 'layer' ? visual().name : s.kind === 'page' ? o.name || 'Web page' : (s.kind === 'image' ? o.file : o.image || o.text).split(s.kind === 'image' || o.image ? /[\\/]/ : '\n').filter(Boolean)[s.kind === 'image' || o.image ? 'pop' : 'shift']() || 'Empty'; };
 const wideness = () => live.width ? live.width / live.height : 16 / 9;
-const snapshot = () => JSON.stringify([S.texts, S.images, S.browsers]);
+const snapshot = () => JSON.stringify([S.texts, S.images, S.browsers, S.layer, S.audio.layer.on]);
 function remember() { const now = snapshot(); if (past[past.length - 1] !== now) past.push(now); if (past.length > 60) past.shift(); }
 function undo() {
   const now = snapshot(); while (past.length && past[past.length - 1] === now) past.pop();
   if (!past.length) { toast('Nothing to undo.'); return; }
-  [S.texts, S.images, S.browsers] = JSON.parse(past.pop()); if (!itemOf(sel)) sel = null; again();
+  [S.texts, S.images, S.browsers, S.layer, S.audio.layer.on] = JSON.parse(past.pop()); if (!itemOf(sel)) sel = null; again();
 }
 function choose(s, then) { sel = s; fontOpen = -1; draw(); then && then(); }
 function add(kind, o) { remember(); listOf(kind).push(o); sel = { kind, i: listOf(kind).length - 1 }; again(); }
-function remove(s) { remember(); listOf(s.kind).splice(s.i, 1); sel = null; again(); toast('Removed. Ctrl+Z or Undo brings it back.'); }
-function twin(s) { remember(); const l = listOf(s.kind), o = structuredClone(l[s.i]); o.x = Math.min(1, o.x + .03); o.y = Math.min(1, o.y + .03); l.splice(s.i + 1, 0, o); sel = { kind: s.kind, i: s.i + 1 }; again(); }
+function remove(s) { remember(); if (s.kind === 'layer') { second.on = false; sel = null; again(); return; } listOf(s.kind).splice(s.i, 1); sel = null; again(); toast('Removed. Ctrl+Z or Undo brings it back.'); }
+function twin(s) { if (s.kind === 'layer') return; remember(); const l = listOf(s.kind), o = structuredClone(l[s.i]); o.x = Math.min(1, o.x + .03); o.y = Math.min(1, o.y + .03); l.splice(s.i + 1, 0, o); sel = { kind: s.kind, i: s.i + 1 }; again(); }
 function shift(s, by) { const l = listOf(s.kind), to = s.i + by; if (to < 0 || to >= l.length) return; remember(); [l[s.i], l[to]] = [l[to], l[s.i]]; sel = { kind: s.kind, i: to }; again(); }
 function sendFiles(files, replace = -1) {
   if (!files.length) return;
   if (!host || !host.postMessageWithAdditionalObjects) { toast('Drop the picture onto the picture window instead.'); return; }
   jump = replace < 0; send('replace', { index: replace }); host.postMessageWithAdditionalObjects('files', files);
 }
+function importSettings() {
+  if (!host || !host.postMessageWithAdditionalObjects) { toast('Drop the file onto the picture window instead.'); return; }
+  const n = el('input', { type: 'file', accept: '.json', id: 'import-file', onchange: () => n.files.length && host.postMessageWithAdditionalObjects('files', n.files) }); n.click();
+}
 function askFile(replace = -1) { const n = el('input', { type: 'file', accept: '.png,.jpg,.jpeg,.webp,.bmp,.gif,.tif,.tiff', multiple: replace < 0, onchange: () => sendFiles(n.files, replace) }); n.click(); }
 
 // Width and height in shares of the picture's height. `free` can be turned and sized from a corner.
 function boxOf(s) {
   const o = itemOf(s), A = wideness();
+  if (s.kind === 'layer') { const [w, h] = visual().frame; return { w: o.size * (w ? w / 2 : A), h: o.size * (h ? h / 2 : 1), free: true }; }
   if (s.kind === 'page') { const w = o.scale * A; return { w: w * (1 - o.crop[0] - o.crop[2]), h: w * o.height / o.width * (1 - o.crop[1] - o.crop[3]), free: true }; }
-  if (s.kind === 'image') { const p = (live.pictures || [])[s.i], r = p && p.h ? p.w / p.h : 1; return { w: o.size * r * (1 - o.crop[0] - o.crop[2]), h: o.size * (1 - o.crop[1] - o.crop[3]), free: true }; }
+  if (s.kind === 'image') { const p = (live.pictures || [])[s.i], r = p && p.h ? p.w / p.h : 1; const h = o.size * (1 - o.crop[1] - o.crop[3]); return bent(o, o.size * r * (1 - o.crop[0] - o.crop[2]), h, A); }
+  const m = shapes[s.i] || { w: Math.max(...o.text.split('\n').map(l => l.length)) * .55, h: 1.3 * o.text.split('\n').length };
+  return bent(o, m.w * o.size, m.h * o.size, A);
+}
+// The same for what can follow a shape or run as a marquee: w and h are its size when it does neither.
+function bent(o, w, h, A) {
   if (o.follow === 'circle') return { w: o.radius, h: o.radius, round: true };
   if (o.follow) return { pin: true, w: .05, h: .05 };
-  const m = shapes[s.i] || { w: Math.max(...o.text.split('\n').map(l => l.length)) * .55, h: 1.3 * o.text.split('\n').length }, w = m.w * o.size, h = m.h * o.size;
   return o.scroll === 'up' || o.scroll === 'down' ? { w, h: 1, band: 'x' } : o.scroll ? { w: A, h, band: 'y' } : { w, h, free: true };
 }
 // Learns how large each text really is. Not while it changes, as the sizes that arrive are then old.
@@ -293,6 +305,7 @@ const extent = (b, deg) => { const a = turned(b.w, b.h, deg || 0), c = turned(b.
 function makeStage() {
   const n = el('div', { id: 'stage', tabIndex: 0, role: 'application', ariaLabel: 'Arrange what is on screen. Arrow keys move the chosen item.' }, el('img', { alt: '', draggable: false }), el('div', { className: 'things' }), el('div', { className: 'grips' }));
   n.addEventListener('pointerdown', e => {
+    if (e.button === 2) { trimming(e); return; }
     if (e.button || !e.isPrimary) return;
     const grip = e.target.closest('[data-grip]'), thing = e.target.closest('[data-kind]'), s = grip ? sel : thing && { kind: thing.dataset.kind, i: +thing.dataset.i };
     n.focus({ preventScroll: true }); e.preventDefault();
@@ -300,6 +313,7 @@ function makeStage() {
     if (!same(s, sel)) choose(s);
     gesture(e, s, grip ? grip.dataset.grip : 'move');
   });
+  n.addEventListener('contextmenu', e => e.preventDefault());
   n.addEventListener('dblclick', e => { if (sel && sel.kind === 'text' && $('words')) { $('words').focus(); $('words').select(); } });
   n.addEventListener('keydown', e => {
     if (!sel) return;
@@ -314,7 +328,7 @@ function makeStage() {
 const tidyShare = v => Math.min(1.5, Math.max(-.5, Math.round(v * 1000) / 1000));
 function gesture(e, s, grip) {
   const o = itemOf(s), r = stage.getBoundingClientRect(), H = r.height, b = boxOf(s), W = r.width;
-  const from = { x: o.x, y: o.y, turn: o.turn || 0 }, key = s.kind === 'page' ? 'scale' : b.round ? 'radius' : 'size', size = o[key], limits = s.kind === 'text' ? (b.round ? [.1, 2] : [.01, 1]) : [.01, 4];
+  const from = { x: o.x, y: o.y, turn: o.turn || 0 }, key = s.kind === 'page' ? 'scale' : b.round ? 'radius' : 'size', size = o[key], limits = b.round ? [.1, 2] : s.kind === 'text' ? [.01, 1] : s.kind === 'layer' ? [.05, 4] : [.01, 4];
   const cx = from.x * W, cy = from.y * H, px = e.clientX - r.left, py = e.clientY - r.top;
   let moved = false;
   remember(); drag = { stage: true };
@@ -347,6 +361,37 @@ function gesture(e, s, grip) {
   const end = () => { removeEventListener('pointermove', move); removeEventListener('pointerup', end); removeEventListener('pointercancel', end); if (moved) late = true; dropped(); layOut(); };
   addEventListener('pointermove', move); addEventListener('pointerup', end); addEventListener('pointercancel', end);
 }
+// Holding the right button crops. From near an edge it pulls that edge, also back out again, and from the
+// middle it draws the part to keep. What is kept stays where it is on the picture.
+function trimming(e) {
+  e.preventDefault(); if (drag) return; stage.focus({ preventScroll: true });
+  const r = stage.getBoundingClientRect(), H = r.height, W = r.width, at = m => [m.clientX - r.left, m.clientY - r.top];
+  // The whole picture without its crop: size and middle on the stage, and a point's place in it from 0 to 1.
+  const whole = s => { const o = itemOf(s), b = boxOf(s), c = o.crop; if (!b.free) return null; const w = b.w * H / (1 - c[0] - c[2]), h = b.h * H / (1 - c[1] - c[3]), v = turned((c[2] - c[0]) / 2 * w, (c[3] - c[1]) / 2 * h, o.turn); return { w, h, x: o.x * W + v[0], y: o.y * H + v[1], turn: o.turn }; };
+  const inside = (f, p) => { const v = turned(p[0] - f.x, p[1] - f.y, -f.turn); return [v[0] / f.w + .5, v[1] / f.h + .5]; };
+  const canCrop = s => s && itemOf(s) && itemOf(s).crop, thing = e.target.closest('[data-kind]'), hit = thing && { kind: thing.dataset.kind, i: +thing.dataset.i };
+  const near = s => { const f = canCrop(s) && whole(s); if (!f) return false; const u = inside(f, at(e)); return u[0] > -14 / f.w && u[0] < 1 + 14 / f.w && u[1] > -14 / f.h && u[1] < 1 + 14 / f.h; };
+  const s = near(sel) ? sel : hit; if (!s) return;
+  if (!canCrop(s)) { toast('Images and web pages can be cropped.'); return; }
+  const f = whole(s); if (!f) { toast('It cannot be cropped here while it moves or follows a shape. Use the Crop sliders.'); return; }
+  if (!same(s, sel)) choose(s);
+  const was = [...itemOf(s).crop], from = inside(f, at(e)), px = at(e), sides = [f.w, f.h, f.w, f.h];
+  // The nearest edges within reach. A small picture keeps room in its middle.
+  const off = [from[0] - was[0], from[1] - was[1], 1 - was[2] - from[0], 1 - was[3] - from[1]].map((v, k) => v * sides[k]), reach = k => Math.min(16, (1 - was[k % 2] - was[k % 2 + 2]) * sides[k] / 4), pulled = [0, 1, 2, 3].filter(k => off[k] < reach(k));
+  const ghost = el('div', { className: 'whole' }), keep = el('div', { className: 'keep' }), lay = (n, u) => { const w = (u[2] - u[0]) * f.w, h = (u[3] - u[1]) * f.h, v = turned(((u[0] + u[2]) / 2 - .5) * f.w, ((u[1] + u[3]) / 2 - .5) * f.h, f.turn); n.style.width = w + 'px'; n.style.height = h + 'px'; n.style.transform = `translate(${f.x + v[0] - w / 2}px, ${f.y + v[1] - h / 2}px) rotate(${f.turn}deg)`; };
+  lay(ghost, [0, 0, 1, 1]); remember(); drag = { stage: true, extra: [ghost] }; layOut();
+  const cut = c => { const o = itemOf(s); if (!o) return; const v = turned((c[0] - c[2]) / 2 * f.w, (c[1] - c[3]) / 2 * f.h, f.turn); c.forEach((x, k) => { o.crop[k] = Math.round(x * 1000) / 1000; }); o.x = tidyShare((f.x + v[0]) / W); o.y = tidyShare((f.y + v[1]) / H); changed(); layOut(); refresh(); };
+  let part = null, moved = false;
+  const move = m => {
+    const p = at(m), u = inside(f, p); if (!moved && Math.hypot(p[0] - px[0], p[1] - px[1]) < 3) return; moved = true;
+    if (pulled.length) { const c = [...was]; for (const k of pulled) { const v = was[k] + (k < 2 ? 1 : -1) * (u[k % 2] - from[k % 2]); c[k] = v < 6 / sides[k] ? 0 : Math.min(v, .95 - was[(k + 2) % 4]); } cut(c); return; }
+    const inn = v => Math.min(1, Math.max(0, v)), a = from.map(inn), b = u.map(inn); part = [Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[0], b[0]), Math.max(a[1], b[1])];
+    lay(keep, part); drag.extra = [ghost, keep]; layOut();
+  };
+  const stop = keepIt => { for (const [k, fn] of ends) removeEventListener(k, fn, true); drag.extra = []; if (keepIt && part && (part[2] - part[0]) * f.w > 8 && (part[3] - part[1]) * f.h > 8) { const w = Math.max(part[2] - part[0], .05), h = Math.max(part[3] - part[1], .05), x = Math.min(part[0], 1 - w), y = Math.min(part[1], 1 - h); cut([x, y, 1 - x - w, 1 - y - h]); } if (moved) late = true; dropped(); draw(); };
+  const ends = [['pointermove', move], ['pointerup', m => m.button === 2 && stop(true)], ['pointercancel', () => stop(false)], ['keydown', k => { if (k.key === 'Escape') { k.stopPropagation(); if (pulled.length) cut(was); stop(false); } }]];
+  for (const [k, fn] of ends) addEventListener(k, fn, true);
+}
 // Puts the frames where the things are.
 function layOut(lines = []) {
   if (!stage || !stage.isConnected || !S) return;
@@ -354,7 +399,7 @@ function layOut(lines = []) {
   const H = stage.clientHeight, W = stage.clientWidth, put = (n, b, o) => { const w = Math.max(b.w * H, 16), h = Math.max(b.h * H, 16); n.style.width = w + 'px'; n.style.height = h + 'px'; n.style.transform = `translate(${(b.band === 'y' ? .5 : o.x) * W - w / 2}px, ${(b.band === 'x' ? .5 : o.y) * H - h / 2}px) rotate(${b.free ? o.turn || 0 : 0}deg)`; };
   const shown = things().filter(s => itemOf(s).on || same(s, sel)).map(s => ({ s, b: boxOf(s) })).sort((a, b) => b.b.w * b.b.h - a.b.w * a.b.h); // small ones on top, so they can be reached
   stage.children[1].replaceChildren(...shown.map(({ s, b }) => { const o = itemOf(s), n = el('div', { className: 'thing' + (same(s, sel) ? ' on' : '') + (o.on ? '' : ' off') + (b.round ? ' round' : '') + (b.pin ? ' pin-point' : ''), title: nameOf(s), 'data-kind': s.kind, 'data-i': s.i }); put(n, b, o); return n; }),
-    ...lines.map(([way, at]) => { const n = el('i', { className: 'guide ' + way }); n.style[way === 'x' ? 'left' : 'top'] = at + 'px'; return n; }));
+    ...lines.map(([way, at]) => { const n = el('i', { className: 'guide ' + way }); n.style[way === 'x' ? 'left' : 'top'] = at + 'px'; return n; }), ...(drag && drag.extra || []));
   const grips = stage.children[2]; grips.replaceChildren(); if (!itemOf(sel)) return;
   const b = boxOf(sel), n = el('div', { className: 'frame' + (b.round ? ' round' : '') }, !b.pin && [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(c => el('span', { 'data-grip': c.join(), className: 'corner ' + (c[0] * c[1] > 0 ? 'down' : 'up') })), b.free && el('span', { 'data-grip': 'turn', className: 'turn', title: 'Turn' }));
   put(n, b, itemOf(sel)); if (b.free && itemOf(sel).y * H - extent(b, itemOf(sel).turn)[1] * H / 2 < 34) n.classList.add('low'); grips.append(n);
@@ -383,7 +428,11 @@ function dropper(o) {
 }
 const seeThrough = o => [percent('Opacity', o, 'opacity'), pick('Remove background', o, 'key', [['none', 'Off, use its own transparency'], ['color', 'A colour'], ['dark', 'Dark areas'], ['light', 'Light areas']], null, draw),
   o.key === 'color' && [color('Background colour', o, 'key_color'), el('div', { className: 'row' }, dropper(o)), percent('Spill cleanup', o, 'spill', 0, .5)], o.key !== 'none' && [percent('Amount', o, 'similarity', 0, 1), percent('Edge softness', o, 'softness', 0, .5)]];
-const cropping = (key, o) => card(key + 'crop', 'Crop', o.crop.some(v => v) ? 'on' : '', ['left', 'top', 'right', 'bottom'].map((n, k) => percent('Crop ' + n, o.crop, k, 0, .49)));
+const cropping = (key, o) => { // a twentieth always stays
+  const c = Object.defineProperties({}, Object.fromEntries([0, 1, 2, 3].map(k => [k, { get: () => o.crop[k], set: v => { o.crop[k] = Math.max(0, Math.min(v, .95 - o.crop[(k + 2) % 4])); } }])));
+  return card(key + 'crop', 'Crop', o.crop.some(v => v) ? 'on' : '', el('p', { className: 'tip' }, phone ? 'How much to cut off each side.' : 'Or hold the right mouse button on it: drag an edge, or draw round the part to keep.'), ['left', 'top', 'right', 'bottom'].map((n, k) => percent('Crop ' + n, c, k, 0, .95)),
+    o.crop.some(v => v) && button('Show all of it again', () => { remember(); o.crop = [0, 0, 0, 0]; again(); }, { className: 'quiet' }));
+};
 const comeAndGo = (key, t) => card(key + 'time', 'Come and go', t.timed ? 'on' : '', check('Come and go', t, 'timed', 'Fades in for a while, then leaves until next time.', draw), t.timed && [duration('Appears every', t, 'every', 'Counts from now. Changing a time starts it again.'), duration('Stays for', t, 'stay'), range('Fade', t, 'fade', 0, 10, 0.5, null, v => (+v).toFixed(1) + ' s')]);
 // Nine places, a little in from the edges.
 function places(s) {
@@ -392,50 +441,62 @@ function places(s) {
 }
 const degrees = o => range('Turn', o, 'turn', -180, 180, 1, null, v => Math.round(v) + '°');
 const SHAPES = [['', 'Straight'], ['scene', 'Follow the scene'], ['circle', 'Around a circle'], ['wave', 'On a moving wave']];
+const shaping = (key, t, thing) => card(key + 'shape', 'Shape and marquee', [t.follow && SHAPES.find(x => x[0] === t.follow)[1].toLowerCase(), t.scroll && 'marquee'].filter(Boolean).join(', '),
+  pick('Shape', t, 'follow', SHAPES, t.follow === 'scene' ? 'Bends around the shapes in each scene, such as the edge of a ring. Scenes without one use a gentle wave.' : null, () => { if (t.follow && t.scroll && t.scroll !== 'right') t.scroll = 'left'; draw(); }),
+  pick('Marquee', t, 'scroll', [['', 'Off'], ['left', 'Scroll left'], ['right', 'Scroll right'], ...(t.follow ? [] : [['up', 'Scroll up'], ['down', 'Scroll down'], ['bounce', 'Side to side']])], t.follow ? `Loops along the shape at full size, however long the ${thing} is.` : null, draw),
+  t.scroll && [percent('Speed', t, 'scroll_speed', 0.01, 1), t.scroll !== 'bounce' && check('Repeat without a break', t, 'repeat', `Off waits until the ${thing} has left before it comes round again.`, draw), t.scroll !== 'bounce' && t.repeat && percent('Space between', t, 'scroll_gap', 0, 1)],
+  t.follow === 'circle' && percent('Circle size', t, 'radius', 0.1, 1.5), t.follow && [range('Distance from the line', t, 'offset', -2, 2, 0.05), !t.scroll && [percent('Travel', t, 'travel', -1, 1, `Moves the ${thing} along the line. Below zero goes the other way.`), check('Repeat along the line', t, 'repeat')]]);
+const placing = (key, s) => { const t = itemOf(s), still = !t.follow && !t.scroll; return card(key + 'place', 'Exact place', '', still && places(s), percent(t.follow === 'scene' || t.follow === 'wave' ? 'Place along the line' : 'Across', t, 'x'), percent(t.follow === 'scene' ? 'Down, when on a wave' : 'Down', t, 'y'), still && degrees(t)); };
 const textFields = (t, i, key) => [
   !t.image ? [field('Text', Object.assign(el('textarea', { rows: 2, value: t.text, oninput: e => { t.text = e.target.value; changed(); } }))), fontPicker(t, i)] : text('Picture file', t, 'image'),
   percent('Size', t, 'size', 0.02, 1), !t.image && [check('Use the colour scheme', t, 'scheme', null, draw), !t.scheme && color('Colour', t, 'color')], percent('Opacity', t, 'opacity'),
   !t.image && card(key + 'letters', 'Letters', '', pick('Weight', t, 'weight', [[100, 'Thin'], [200, 'Extra light'], [300, 'Light'], [400, 'Regular'], [500, 'Medium'], [600, 'Semibold'], [700, 'Bold'], [800, 'Extra bold'], [900, 'Black']], 'A font without this weight uses its nearest one.'), check('Italic', t, 'italic'), percent('Letter spacing', t, 'spacing', -0.1, 1)),
   card(key + 'edge', 'Outline and glow', '', range('Outline', t, 'outline', 0, 12, 0.5), color('Outline colour', t, 'outline_color'), percent('Glow', t, 'glow', 0, 2), color('Glow colour', t, 'glow_color')),
-  card(key + 'shape', 'Shape and marquee', [t.follow && SHAPES.find(x => x[0] === t.follow)[1].toLowerCase(), t.scroll && 'marquee'].filter(Boolean).join(', '),
-    pick('Shape', t, 'follow', SHAPES, t.follow === 'scene' ? 'Bends around the shapes in each scene, such as the edge of a ring. Scenes without one use a gentle wave.' : null, () => { if (t.follow && t.scroll && t.scroll !== 'right') t.scroll = 'left'; draw(); }),
-    pick('Marquee', t, 'scroll', [['', 'Off'], ['left', 'Scroll left'], ['right', 'Scroll right'], ...(t.follow ? [] : [['up', 'Scroll up'], ['down', 'Scroll down'], ['bounce', 'Side to side']])], t.follow ? 'Loops along the shape at full size, however long the text is.' : null, draw),
-    t.scroll && [percent('Speed', t, 'scroll_speed', 0.01, 1), t.scroll !== 'bounce' && check('Repeat without a break', t, 'repeat', 'Off waits until the text has left before it comes round again.', draw), t.scroll !== 'bounce' && t.repeat && percent('Space between', t, 'scroll_gap', 0, 1)],
-    t.follow === 'circle' && percent('Circle size', t, 'radius', 0.1, 1.5), t.follow && [range('Distance from the line', t, 'offset', -2, 2, 0.05), !t.scroll && [percent('Travel', t, 'travel', -1, 1, 'Moves the text along the line. Below zero goes the other way.'), check('Repeat along the line', t, 'repeat')]]),
+  shaping(key, t, 'text'),
   card(key + 'music', 'Movement', '', percent('Pulse on beats', t, 'pulse'), percent('Wobble', t, 'wobble'), percent('Shimmer', t, 'shimmer'), check('Melt into the scene', t, 'feed', 'The scene drags the text along. Works in scenes with trails.')),
-  card(key + 'place', 'Exact place', '', !t.follow && !t.scroll && places({ kind: 'text', i }), percent(t.follow === 'scene' || t.follow === 'wave' ? 'Place along the line' : 'Across', t, 'x'), percent(t.follow === 'scene' ? 'Down, when on a wave' : 'Down', t, 'y'), !t.follow && !t.scroll && degrees(t)),
+  placing(key, { kind: 'text', i }),
   comeAndGo(key, t)];
 const imageFields = (m, i, key) => [
   (live.pictures || [])[i] && live.pictures[i].failed && m.on && el('p', { className: 'warn' }, 'This picture could not be opened. It may have been moved or renamed. Choose it again.'),
-  el('div', { className: 'row' }, button('Choose another picture', () => askFile(i))), text('File', m, 'file'), percent('Size', m, 'size', .01, 2), seeThrough(m), cropping(key, m),
+  el('div', { className: 'row' }, button('Choose another picture', () => askFile(i))), text('File', m, 'file'), percent('Size', m, 'size', .01, 2), seeThrough(m), cropping(key, m), shaping(key, m, 'image'),
   card(key + 'music', 'Music and colours', '', percent('Pulse on beats', m, 'pulse'), percent('Blend into scheme', m, 'tint')),
-  card(key + 'place', 'Exact place', '', places({ kind: 'image', i }), percent('Across', m, 'x'), percent('Down', m, 'y'), degrees(m)), comeAndGo(key, m)];
+  placing(key, { kind: 'image', i }), comeAndGo(key, m)];
 const pageFields = (b, i, key) => [
   text('Name', b, 'name', null, { then: draw }), text('Address', b, 'url', 'Starts with https://, http:// or file:///', { placeholder: 'https://' }), percent('Width on screen', b, 'scale', 0.05, 2), seeThrough(b), cropping(key, b),
   card(key + 'page', 'The page itself', `${b.width} × ${b.height}`, number('Page width', b, 'width', 16, 4096), number('Page height', b, 'height', 16, 4096), range('Frames per second', b, 'fps', 1, 60, 1), check('Mute the page', b, 'muted')),
   card(key + 'music', 'Music and colours', '', percent('Pulse on beats', b, 'pulse'), percent('Blend into scheme', b, 'tint')),
   card(key + 'place', 'Exact place', '', places({ kind: 'page', i }), percent('Across', b, 'x'), percent('Down', b, 'y'), degrees(b))];
-const LINES = { text: 'M4 6V4H16V6M10 4V16M7.5 16H12.5', image: 'M3 4H17V16H3ZM3 13 7.5 8.5 11 12 13 10 17 14M13.5 7H13.6', page: 'M2.5 4H17.5V16H2.5ZM2.5 7.5H17.5M5 5.7H5.1', eye: 'M2 10C5 5 15 5 18 10C15 15 5 15 2 10ZM10 8A2 2 0 1 0 10.01 8', shut: 'M2 10C5 15 15 15 18 10M5 13 3.5 15M10 14V16.5M15 13 16.5 15', up: 'M5 12 10 7 15 12', down: 'M5 8 10 13 15 8', copy: 'M7 7H16V16H7ZM4 13V4H13', bin: 'M4 6H16M8 6V4H12V6M6 6 7 16H13L14 6' };
+// The second layer's visuals, each with a small picture.
+const visuals = () => el('div', { className: 'visuals', role: 'group', ariaLabel: 'Visual' }, ofKind('layer').map(s => el('button', { type: 'button', 'aria-pressed': s.id === S.layer.scene, title: s.name, onclick: () => { S.layer.scene = s.id; S.layer.additive = !s.solid; again(); } },
+  el('span', { className: 'thumb' }, !s.user && el('img', { src: `thumbs/${s.id}.jpg`, alt: '', draggable: false, onerror: e => e.target.remove() })), el('span', {}, s.name))));
+const loudOnly = () => S.layer.when_loud && el('p', { className: 'tip' }, 'It only shows while its sound is loud. That is set under Audio.');
+const layerFields = (o, i, key) => [
+  !o.on && el('div', { className: 'row' }, button('Show it', () => { remember(); o.on = true; again(); }, { className: 'main' })), loudOnly(), visuals(), broken(ofKind('layer')),
+  percent('Size', S.layer, 'size', .05, 3), percent('Opacity', S.layer, 'opacity'), check('Add light', S.layer, 'additive', 'Brightens the scene instead of covering it.'), percent('Pulse on beats', S.layer, 'pulse'),
+  card(key + 'sliders', 'Sliders', visual().name, sceneParams(S.layer.scene)),
+  card(key + 'place', 'Exact place', '', places({ kind: 'layer', i }), percent('Across', S.layer, 'x'), percent('Down', S.layer, 'y'), degrees(S.layer)),
+  el('div', { className: 'row' }, button('Back to the middle', () => { remember(); Object.assign(S.layer, { x: .5, y: .5, size: 1, turn: 0 }); again(); }, { className: 'quiet' }), button('Choose its sound', () => { tab = 'Audio'; draw(); }, { className: 'quiet' }))];
+const LINES = { layer: 'M10 3 17 7 10 11 3 7ZM3 10.5 10 14.5 17 10.5M3 14 10 18 17 14', text: 'M4 6V4H16V6M10 4V16M7.5 16H12.5', image: 'M3 4H17V16H3ZM3 13 7.5 8.5 11 12 13 10 17 14M13.5 7H13.6', page: 'M2.5 4H17.5V16H2.5ZM2.5 7.5H17.5M5 5.7H5.1', eye: 'M2 10C5 5 15 5 18 10C15 15 5 15 2 10ZM10 8A2 2 0 1 0 10.01 8', shut: 'M2 10C5 15 15 15 18 10M5 13 3.5 15M10 14V16.5M15 13 16.5 15', up: 'M5 12 10 7 15 12', down: 'M5 8 10 13 15 8', copy: 'M7 7H16V16H7ZM4 13V4H13', bin: 'M4 6H16M8 6V4H12V6M6 6 7 16H13L14 6' };
 function rowFor(s) {
   const o = itemOf(s), small = (d, name, onclick, off) => el('button', { type: 'button', className: 'tool', title: name, ariaLabel: `${name}: ${nameOf(s)}`, disabled: !!off, onclick }, icon(LINES[d]));
   const bad = s.kind === 'image' && o.on && (live.pictures || [])[s.i]?.failed;
-  return el('div', { className: 'layer' + (same(s, sel) ? ' on' : '') + (o.on ? '' : ' off') }, el('button', { type: 'button', className: 'name', 'aria-pressed': same(s, sel), onclick: () => choose(s) }, icon(LINES[s.kind]), el('span', {}, nameOf(s)), el('small', {}, bad ? 'not found' : !o.on ? 'hidden' : o.timed ? 'comes and goes' : '')),
-    small(o.on ? 'eye' : 'shut', o.on ? 'Hide' : 'Show', () => { remember(); o.on = !o.on; again(); }), small('up', 'Bring forward', () => shift(s, 1), s.i === listOf(s.kind).length - 1), small('down', 'Send back', () => shift(s, -1), !s.i), small('copy', 'Duplicate', () => twin(s), s.kind === 'page' && S.browsers.length >= 8), small('bin', 'Remove', () => remove(s)));
+  return el('div', { className: 'layer' + (same(s, sel) ? ' on' : '') + (o.on ? '' : ' off') }, el('button', { type: 'button', className: 'name', 'aria-pressed': same(s, sel), onclick: () => choose(s) }, icon(LINES[s.kind]), el('span', {}, nameOf(s)), el('small', {}, bad ? 'not found' : !o.on ? 'hidden' : s.kind === 'layer' ? 'second layer' : o.timed ? 'comes and goes' : '')),
+    small(o.on ? 'eye' : 'shut', o.on ? 'Hide' : 'Show', () => { remember(); o.on = !o.on; again(); }), s.kind !== 'layer' && [small('up', 'Bring forward', () => shift(s, 1), s.i === listOf(s.kind).length - 1), small('down', 'Send back', () => shift(s, -1), !s.i), small('copy', 'Duplicate', () => twin(s), s.kind === 'page' && S.browsers.length >= 8), small('bin', 'Remove', () => remove(s))]);
 }
 const freshText = () => ({ on: true, text: 'Your text', image: '', font: 'Segoe UI', size: .1, weight: 700, italic: false, color: '#ffffff', scheme: false, opacity: 1, x: .5, y: .5, outline: 0, outline_color: '#000000', glow: .5, glow_color: '#c4122f', pulse: .15, wobble: 0, shimmer: 0, feed: false, follow: '', radius: .6, offset: .6, travel: 0, repeat: false, scroll: '', scroll_speed: .15, scroll_gap: .1, spacing: 0, turn: 0, timed: false, every: 300, stay: 60, fade: 2 });
 const freshPage = () => ({ on: true, name: 'Web page', url: '', width: 1280, height: 720, fps: 30, muted: true, x: .5, y: .5, scale: .5, opacity: 1, key: 'none', key_color: '#00ff00', similarity: .12, softness: .08, spill: .1, crop: [0, 0, 0, 0], tint: 0, pulse: 0, turn: 0 });
 function overlays() {
   if (!itemOf(sel)) sel = null;
   stage = stage || makeStage(); const all = things().reverse(), o = itemOf(sel), away = [live.texts_hidden && 'text and images', live.pages_hidden && 'web pages'].filter(Boolean);
-  const kids = o ? { text: textFields, image: imageFields, page: pageFields }[sel.kind](o, sel.i, sel.kind) : [el('p', {}, all.length ? 'Click something in the picture or in the list to change it.' : 'Nothing is on top of the visuals yet. Add some text, an image or a web page.')];
+  const kids = o ? { layer: layerFields, text: textFields, image: imageFields, page: pageFields }[sel.kind](o, sel.i, sel.kind) : [el('p', {}, all.length > 1 || second.on ? 'Click something in the picture or in the list to change it.' : 'Nothing is on top of the visuals yet. Add some text, an image or a web page, or show the second layer, a visual with its own sound.')];
   const side = el('div', { className: 'side', onpointerdown: remember, onfocusin: remember, oninput: () => layOut(), onchange: () => layOut() }, el('section', { className: 'box', id: 'chosen' }, el('h2', {}, o ? `${KINDS[sel.kind][1]}: ${nameOf(sel)}` : 'Settings'), kids));
   const first = side.querySelector('textarea'); if (first) { first.id = 'words'; first.closest('.field').querySelector('label').htmlFor = 'words'; }
   setTimeout(() => { learn(); layOut(); look(); });
   return el('div', { className: 'split editor' }, el('div', { className: 'left' },
     el('section', { className: 'box' }, el('h2', {}, 'On top of the visuals'),
       away.length > 0 && el('p', { className: 'warn' }, `All ${away.join(' and ')} are switched off with a hotkey. `, button('Show them', () => send('unhide'))),
-      el('div', { className: 'row adds' }, button('Add text', () => add('text', freshText()), { className: 'main' }), button('Add an image', () => askFile(), { className: 'main' }), !phone && button('Add a web page', () => add('page', freshPage()), { className: 'main', disabled: S.browsers.length >= 8 }), button('Undo', undo, { className: 'quiet' })),
-      el('div', { className: 'around' }, stage), el('p', { className: 'tip' }, 'Drag to move, corners to resize, the round handle to turn. Things snap into line' + (phone ? '.' : '; hold Alt to stop that. You can also drop pictures here.'))),
+      el('div', { className: 'row adds' }, button('Add text', () => add('text', freshText()), { className: 'main' }), button('Add an image', () => askFile(), { className: 'main' }), !phone && button('Add a web page', () => add('page', freshPage()), { className: 'main', disabled: S.browsers.length >= 8 }), button('Second layer', () => { remember(); second.on = true; sel = { kind: 'layer', i: 0 }; again(); }, { className: 'main' }), button('Undo', undo, { className: 'quiet' })),
+      el('div', { className: 'around' }, stage), el('p', { className: 'tip' }, 'Drag to move, corners to resize, the round handle to turn. Things snap into line' + (phone ? '.' : '; hold Alt to stop that. Hold the right button to crop an image or web page. You can also drop pictures here.'))),
     all.length > 0 && el('section', { className: 'box' }, el('h2', {}, 'Everything on top'), el('div', { className: 'layers' }, all.map(rowFor)))), side);
 }
 
@@ -458,7 +519,7 @@ const pages = {
         const name = mixName(now), same = p.name === mixName(p.tags) && !S.playlists.some(x => x.name === name);
         p.tags = now; if (same) p.name = S.playlist = name; again();
       }, 1)] :
-      el('p', {}, p.scenes.length ? `${p.scenes.length} scenes: ${p.scenes.map(sceneName).join(', ')}.` : 'Plays every scene, new ones included.'),
+      el('p', {}, p.scenes.length ? `${p.scenes.length} scenes: ${p.scenes.map(sceneName).join(', ')}.` : p.without.length ? 'The default selection of scenes by the author.' : 'Plays every scene, new ones included.'),
       el('div', { className: 'row' }, button(p.scenes.length && !p.tags.length ? 'Edit its scenes' : 'Build a playlist', () => { draft = null; tab = 'Scenes'; draw(); }), button('Delete', () => { S.playlists = S.playlists.filter(x => x !== p); S.playlist = S.playlists[0].name; draft = null; again(); }, { disabled: S.playlists.length < 2, className: 'quiet' })),
       range('Time per scene', p, 'seconds', 5, 300, 1, null, v => v + ' s'), check('Shuffle', p, 'shuffle', 'Off plays the scenes in the order of the list.'), check('Change on the beat', p, 'on_beat', 'Waits up to four seconds for a beat.'),
       colorChoice(p), el('h2', {}, 'Transitions'), range('Length', S.transition, 'seconds', 0, 15, 0.1, null, v => (+v).toFixed(1) + ' s'),
@@ -504,7 +565,7 @@ const pages = {
       el('h2', {}, 'Second layer'), el('p', {}, 'An extra visual on top with its own input, such as a microphone.'), check('Show the second layer', S.audio.layer, 'on'), source(S.audio.layer), percent('Sensitivity', S.audio.layer, 'gain', 0, 5), meter('l'),
       check('Only when it is loud', S.layer, 'when_loud', 'Hides the layer until its own input gets loud, such as a drop or a shout.', draw),
       S.layer.when_loud && [field('Loudness now', el('progress', { id: 'loud', max: 1, value: 0 }), null, el('output', { id: 'loud-state' })), percent('Appears above', S.layer, 'threshold', 0, 1, 'Set it just under where the bar above goes in the loud parts.'), range('Stays for', S.layer, 'hold', 0, 10, 0.1, null, v => (+v).toFixed(1) + ' s')],
-      pick('Visual', S.layer, 'scene', names('layer'), null, draw), percent('Opacity', S.layer, 'opacity'), check('Add light', S.layer, 'additive', 'Brightens the scene instead of covering it.'), sceneParams(S.layer.scene), broken(ofKind('layer')), phone ? [el('p', {}, 'If you told Android that Bloodmilk may not listen, let it ask again.'), button('Ask for sound again', () => bloodmilkHost.askForSound(), { className: 'quiet' })] : button('Look for new devices', () => send('refresh'), { className: 'quiet' })];
+      visuals(), el('div', { className: 'row' }, button('Move, resize and adjust it', () => { sel = { kind: 'layer', i: 0 }; tab = 'Overlays'; draw(); })), broken(ofKind('layer')), phone ? [el('p', {}, 'If you told Android that Bloodmilk may not listen, let it ask again.'), button('Ask for sound again', () => bloodmilkHost.askForSound(), { className: 'quiet' })] : button('Look for new devices', () => send('refresh'), { className: 'quiet' })];
   },
   Performance() {
     const P = S.perf, O = S.output;
@@ -528,6 +589,8 @@ const pages = {
       el('h2', {}, 'Updates'), check('Check when Bloodmilk starts', S.updates, 'check', S.updates.auto ? 'Automatic updates always check.' : null), check('Update automatically', S.updates, 'auto', full.updatable ? 'Downloads a new version and installs it when you close Bloodmilk, never during a show.' : 'Works in the installed and portable versions. This copy only tells you about new ones.', draw), el('div', { className: 'row' }, button('Check now', () => { update = { state: '' }; send('check_update'); }), o && full.updatable && update.state !== 'downloading' && button('Install and restart', () => send('install_update'), { className: 'main' })), el('p', {}, m || ''), o && o.notes && el('pre', {}, o.notes),
       el('h2', {}, 'GitHub'), el('p', {}, 'Source code, new versions, and the place to report a problem or share a scene.'), button(full.home.replace('https://', ''), () => send('website'), { id: 'website' }),
       !phone && el('h2', {}, 'Hotkeys'), !phone && el('p', {}, 'F1 in the picture window shows them. Change them under Keys.'),
+      el('h2', {}, 'Your settings in a file'), el('p', {}, 'Export puts every setting in one file, including playlists, text, overlays and events. Import replaces all your settings with those in a file' + (phone ? ', so export the ones you have first if you want to keep them.' : ', and keeps the ones you had in the exports folder.')),
+      el('div', { className: 'row' }, button('Export settings', () => { if (phone) { bloodmilkHost.save(`Bloodmilk settings ${new Date().toISOString().slice(0, 10)}.json`, JSON.stringify(S, null, 2)); return; } send('settings', { settings: S }); send('export'); send('folder', { id: 'exports' }); }, { id: 'export', className: 'main' }), button('Import settings', importSettings, { id: 'import' })), el('p', { className: 'tip' }, 'Pictures and your own scenes are not in the file, only where the pictures are. Web page addresses are, so look for private links before you share it.'),
       el('h2', {}, 'Start again'), el('p', {}, 'Puts every setting back, including text, overlays, events and playlists. Your scene files stay.'), button('Reset all settings', e => { if (e.target.dataset.sure) send('reset'); else { e.target.dataset.sure = 1; e.target.textContent = 'Press again to reset everything'; } })];
   },
 };
