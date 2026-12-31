@@ -252,10 +252,24 @@ void apply_reflex() {
 }
 
 // 1 = ready, 0 = no area to draw to, -1 = failed
+#ifndef _WIN32
+// Android takes the surface away as another app comes to the front, often before it says so.
+// The next frame then makes a new one, so this is no failure.
+bool g_surface_lost;
+bool gone(VkResult r) {
+    if (r != VK_ERROR_SURFACE_LOST_KHR && r != VK_ERROR_NATIVE_WINDOW_IN_USE_KHR) return false;
+    return g_surface_lost = true;
+}
+#else
+bool gone(VkResult) { return false; }
+#endif
+
 int make_swapchain() {
     vkDeviceWaitIdle(g_dev);
     VkSurfaceCapabilitiesKHR caps;
-    if (!check(vkGetPhysicalDeviceSurfaceCapabilitiesKHR(g_phys, g_surface, &caps), "surface")) return -1;
+    const VkResult got = vkGetPhysicalDeviceSurfaceCapabilitiesKHR(g_phys, g_surface, &caps);
+    if (gone(got)) return 0;
+    if (!check(got, "surface")) return -1;
     g_extent = caps.currentExtent;
     if (g_extent.width == UINT32_MAX) {
         int w = 0, h = 0;
@@ -287,7 +301,9 @@ int make_swapchain() {
 #endif
     ci.presentMode = mode; ci.clipped = VK_TRUE; ci.oldSwapchain = g_swap;
     VkSwapchainKHR next = 0;
-    if (!check(vkCreateSwapchainKHR(g_dev, &ci, nullptr, &next), "swapchain")) return -1;
+    const VkResult made = vkCreateSwapchainKHR(g_dev, &ci, nullptr, &next);
+    if (gone(made)) return 0;
+    if (!check(made, "swapchain")) return -1;
     drop_swapchain();
     if (g_swap) vkDestroySwapchainKHR(g_dev, g_swap, nullptr);
     g_swap = next;
@@ -696,16 +712,15 @@ int32_t bm_frame_begin(int32_t *w, int32_t *h) {
     window_size(ww, wh);
     if (ww < 1 || wh < 1) return 0;
 #ifndef _WIN32
-    static bool lost = false;
-    if (bm::surface_lost() || lost) {
-        lost = true;
+    if (bm::surface_lost() || g_surface_lost) {
+        g_surface_lost = true;
         vkDeviceWaitIdle(g_dev);
         drop_swapchain();
         if (g_swap) vkDestroySwapchainKHR(g_dev, g_swap, nullptr);
         if (g_surface) vkDestroySurfaceKHR(g_inst, g_surface, nullptr);
         g_swap = 0; g_surface = 0;
         if (!bm::make_surface(g_inst, &g_surface)) return 0; // not there yet, so try again next frame
-        lost = false; g_swap_dirty = true;
+        g_surface_lost = false; g_swap_dirty = true;
     }
 #endif
     if (!g_swap || (uint32_t)ww != g_extent.width || (uint32_t)wh != g_extent.height) g_swap_dirty = true;
@@ -714,6 +729,7 @@ int32_t bm_frame_begin(int32_t *w, int32_t *h) {
         VkResult a = vkAcquireNextImageKHR(g_dev, g_swap, 1000000000, f.acquired, 0, &g_image);
         if (a == VK_SUCCESS || a == VK_SUBOPTIMAL_KHR) break;
         if (a == VK_TIMEOUT || a == VK_NOT_READY) return 0;
+        if (gone(a)) return 0;
         if (a != VK_ERROR_OUT_OF_DATE_KHR || tries > 2) { check(a, "acquire"); return -1; }
         g_swap_dirty = true;
     }
@@ -787,7 +803,13 @@ int32_t bm_pass(int32_t target, int32_t pipe, const int32_t *tex, size_t tn, con
     barrier(dst, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
     VkRenderingAttachmentInfo at{VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO};
     at.imageView = dst.view; at.imageLayout = dst.layout;
-    at.loadOp = clear || fresh ? VK_ATTACHMENT_LOAD_OP_CLEAR : VK_ATTACHMENT_LOAD_OP_LOAD;
+#ifdef _WIN32
+    const bool all = false;
+#else
+    // Phones and Macs draw in small tiles. Fetching a picture that is about to be covered is their dearest step.
+    const bool all = p->second->blend == BM_BLEND_NONE && x <= 0 && y <= 0 && x + w >= (float)dst.w && y + h >= (float)dst.h;
+#endif
+    at.loadOp = clear || fresh || all ? VK_ATTACHMENT_LOAD_OP_CLEAR : VK_ATTACHMENT_LOAD_OP_LOAD;
     at.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
     VkRenderingInfo ri{VK_STRUCTURE_TYPE_RENDERING_INFO};
     ri.renderArea.extent = {(uint32_t)dst.w, (uint32_t)dst.h}; ri.layerCount = 1;
@@ -882,7 +904,7 @@ int32_t bm_frame_end(void) {
     bm::picture_started();
     marker(VK_LATENCY_MARKER_PRESENT_END_NV);
     if (r == VK_ERROR_OUT_OF_DATE_KHR || r == VK_SUBOPTIMAL_KHR) g_swap_dirty = true;
-    else if (!check(r, "present")) return -1;
+    else if (!gone(r) && !check(r, "present")) return -1;
     if (shot.buf) {
         vkWaitForFences(g_dev, 1, &f.fence, VK_TRUE, UINT64_MAX);
         if (g_swap_fmt == VK_FORMAT_R8G8B8A8_UNORM)

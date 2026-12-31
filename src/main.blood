@@ -57,6 +57,7 @@ fn run(args: bloodmilk.app.Args) -> u8 needs { std.sys.Fs, std.sys.Clock, std.sy
         } }
     }
     set.tidy()
+    if args.touch { set.perf.suit_phone() }
     if bloodmilk.native.Host.start("Bloodmilk", data.replace("/", "\\"), "$root/assets/ui".replace("/", "\\"), set.output.width, set.output.height) != 0
         || bloodmilk.native.Gpu.init(set.output.adapter, if set.perf.vsync { 1 } else { 0 }, if set.perf.nvidia { 1 } else { 0 }) != 0 {
         say(bloodmilk.native.error())
@@ -91,7 +92,7 @@ fn run(args: bloodmilk.app.Args) -> u8 needs { std.sys.Fs, std.sys.Clock, std.sy
     let a = bloodmilk.app.App {
         set: set.clone(), lib, stage: bloodmilk.gfx.Stage.new(move pipes), main: bloodmilk.analysis.Analyzer.new(), side: bloodmilk.analysis.Analyzer.new(),
         updatable: portable || (std.sys.Fs.exists("$root/unins000.exe") ?? false), samples: Vec.filled(bloodmilk.analysis.FFT * 2, 0.0), cast: [], layer: [], effect: [],
-        palette: bloodmilk.theme.flat(set.theme_named(set.look.theme)), rng: std.rand.seeded(if args.tour.is_empty() { std.sys.Clock.now() } else { 1 }), portable, demo: args.demo,
+        palette: bloodmilk.theme.flat(set.theme_named(set.look.theme)), rng: std.rand.seeded(if args.tour.is_empty() { std.sys.Clock.now() } else { 1 }), portable, demo: args.demo, touch: args.touch,
     }
     a.apply(move set, true)
     if !args.scene.is_empty() {
@@ -194,7 +195,7 @@ fn bloodmilk.app.App.loop_until_quit(mut a: bloodmilk.app.App, args: bloodmilk.a
             a.send_live()
         }
         watch += dt
-        if watch > 0.05 {
+        if watch > (if args.touch { 2.0 } else { 0.05 }) {
             watch = 0.0
             a.lib.poll_changes()
             if a.lib.version != version {

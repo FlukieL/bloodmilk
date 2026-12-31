@@ -55,6 +55,8 @@ pub struct App {
     pub upcoming_in: i64 = 0
     pub fullscreen: bool = false
     pub scale: f32 = 1.0
+    /// On a phone, where the settings cover the whole picture.
+    pub touch: bool = false
     pub gpu_slow: i32 = 0
     pub gpu_easy: i32 = 0
     pub fps: f32 = 0.0
@@ -201,6 +203,9 @@ fn hertz() -> i32 needs { bloodmilk.native.Host } { (bloodmilk.native.Host.refre
 /// faster so the two never fight.
 fn wanted_gap(p: bloodmilk.config.Perf) -> u64 needs { bloodmilk.native.Host } { gap_for(p.fps, p.vsync, bloodmilk.native.Host.refresh()) }
 
+/// Behind the settings a phone only draws what the small preview needs, which leaves its power to them.
+priv fn App.wanted(a: App) -> u64 needs { bloodmilk.native.Host } { if a.touch && a.panel { 66666666 } else { wanted_gap(a.set.perf) } }
+
 fn gap_for(fps: i32, vsync: bool, display: i32) -> u64 {
     if fps == 0 { return 0 }
     if fps > 0 { return 1000000000 / fps.to_u64() }
@@ -214,13 +219,13 @@ test "matching the display holds its own rate" {
 }
 
 priv fn App.set_pace(mut a: App) needs { bloodmilk.native.Gpu, bloodmilk.native.Host } {
-    a.gap = wanted_gap(a.set.perf)
+    a.gap = a.wanted()
     a.reflex = bloodmilk.native.Gpu.set_reflex(flag(a.set.perf.nvidia), (a.gap / 1000).to_u32()) == 1
 }
 
 /// Follows the window to a display with another rate.
 pub fn App.keep_pace(mut a: App) needs { bloodmilk.native.Gpu, bloodmilk.native.Host } {
-    if wanted_gap(a.set.perf) != a.gap { a.set_pace() }
+    if a.wanted() != a.gap { a.set_pace() }
 }
 
 pub fn web_address(url: str) -> bool {
@@ -628,13 +633,19 @@ pub fn App.draw(mut a: App, w: i32, h: i32, dt: f32) needs { bloodmilk.native.Gp
 /// Lowers the render size when the graphics card cannot keep up.
 pub fn App.adapt(mut a: App) needs { bloodmilk.native.Gpu, bloodmilk.native.Host } {
     if !a.set.perf.adaptive { return }
+    if a.touch && a.panel {
+        a.gpu_slow = -120
+        return
+    }
     let budget: f32 = 1000.0 / (if a.set.perf.fps > 0 { a.set.perf.fps } else if a.set.perf.fps < 0 { hertz() } else { 60 }).to_f32()
     let ms = bloodmilk.native.Gpu.ms()
-    a.gpu_slow = if ms > budget * 0.85 { a.gpu_slow + 1 } else { 0 }
-    a.gpu_easy = if ms < budget * 0.5 { a.gpu_easy + 1 } else { 0 }
+    // Some graphics cards cannot time themselves. Then only the frame rate tells, and it takes longer to settle.
+    let blind = ms <= 0.0
+    a.gpu_slow = if ms > budget * 0.85 || (blind && a.fps > 0.0 && a.fps * budget < 800.0) { a.gpu_slow + 1 } else { 0 }
+    a.gpu_easy = if !blind && ms < budget * 0.5 { a.gpu_easy + 1 } else { 0 }
     if a.gpu_slow > 20 && a.scale > 0.35 {
         a.scale = std.f32.max(a.scale * 0.85, 0.3)
-        a.gpu_slow = 0
+        a.gpu_slow = if blind { -180 } else { 0 }
     }
     if a.gpu_easy > 300 && a.scale < a.set.perf.scale {
         a.scale = std.f32.min(a.scale * 1.1, a.set.perf.scale)
@@ -955,7 +966,9 @@ pub fn App.command(mut a: App, json: str) needs { std.sys.Fs, bloodmilk.native.A
             let _ = bloodmilk.native.Host.open_folder("${a.lib.data}/${c.id}".replace("/", "\\"))
         } }
         "reset" => {
-            a.apply(bloodmilk.config.Settings {}, false)
+            let fresh = bloodmilk.config.Settings {}
+            if a.touch { fresh.perf.suit_phone() }
+            a.apply(move fresh, false)
             a.touch()
             a.send_full()
         }

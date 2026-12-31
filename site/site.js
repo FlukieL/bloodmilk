@@ -5,6 +5,13 @@ const S = { auto: !reduced.matches }; // the name the app's buttons know
 const EVERY = () => moving ? 14 : 7; // seconds a scene stays, moving or as a picture
 const kept = { get(k) { try { return localStorage.getItem(k); } catch { return null; } }, set(k, v) { try { localStorage.setItem(k, v); } catch { /* private windows may refuse */ } } };
 
+// ---- The version for this device. Everything else keeps the page's own words, which are for Windows. ----
+const agent = navigator.userAgent, SYSTEM = {
+  Android: { name: 'Android', get: 'Download for Android', needs: 'An early test version, for Android 13 or later on a 64-bit phone with Vulkan 1.3.' },
+  Mac: { name: 'macOS', get: 'Download for macOS', needs: 'An early test version, for Apple silicon and macOS 15 or later.' },
+}[/Android/.test(agent) ? 'Android' : /Macintosh/.test(agent) && navigator.maxTouchPoints < 2 ? 'Mac' : '']; // an iPad says it is a Mac, but has a touch screen
+if (SYSTEM) for (const n of all('[data-for]')) n.textContent = SYSTEM[n.dataset.for];
+
 // ---- Pages ----
 let open = '';
 function go() {

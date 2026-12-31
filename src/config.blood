@@ -21,6 +21,28 @@ pub struct Perf {
     pub sharpen: f32 = 0.3
     /// NVIDIA Reflex, when the graphics card has it.
     pub nvidia: bool = true
+    /// Set once Perf.suit_phone has run, so it never undoes the user's choices.
+    pub phone: bool = false
+}
+
+/// Easier settings for a phone, which has less power and gets warm. Runs once.
+pub fn Perf.suit_phone(mut p: Perf) {
+    if p.phone { return }
+    p.phone = true
+    p.adaptive = true
+    if p.fps < 0 { p.fps = 60 }
+    p.scale = std.f32.min(p.scale, 0.7)
+    p.trail_scale = std.f32.min(p.trail_scale, 0.75)
+}
+
+test "a phone gets easier settings once" {
+    let p = Perf {}
+    p.suit_phone()
+    assert p.adaptive && p.fps == 60 && p.scale == 0.7 && p.trail_scale == 0.75
+    p.adaptive = false
+    p.scale = 1.0
+    p.suit_phone()
+    assert !p.adaptive && p.scale == 1.0
 }
 
 @derive(std.Json, Eq)
