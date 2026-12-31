@@ -39,6 +39,21 @@ void show_cursor() {
     if (g_cursor_hidden) { g_cursor_hidden = false; SDL_ShowCursor(); }
 }
 
+// X11 can report one click twice within a millisecond, which would close the settings
+// again at once and make a double click of a single one. So SDL's own count is no use here.
+void click(const SDL_MouseButtonEvent &b) {
+    static Uint64 last[2][8]; static float x, y;
+    if (b.button > 7) return;
+    Uint64 &t = last[b.down][b.button];
+    const Uint64 gap = b.timestamp - t; const bool first = !t;
+    if (!first && gap < SDL_MS_TO_NS(30)) return;
+    t = b.timestamp;
+    if (b.button == SDL_BUTTON_RIGHT && !b.down) bm::post_event('K', "RightClick");
+    if (b.button != SDL_BUTTON_LEFT || !b.down) return;
+    if (!first && gap < SDL_MS_TO_NS(500) && SDL_fabsf(b.x - x) + SDL_fabsf(b.y - y) < 12) { bm::post_event('K', "DoubleClick"); t = 0; }
+    x = b.x; y = b.y;
+}
+
 void handle(const SDL_Event &e) {
     const SDL_WindowID me = SDL_GetWindowID(g_win);
     switch (e.type) {
@@ -50,8 +65,7 @@ void handle(const SDL_Event &e) {
             if (!k.empty()) bm::post_event(e.key.repeat ? 'R' : 'K', std::string(e.key.mod & SDL_KMOD_CTRL ? "Ctrl+" : "") + (e.key.mod & SDL_KMOD_SHIFT ? "Shift+" : "") + (e.key.mod & SDL_KMOD_ALT ? "Alt+" : "") + k);
             break;
         }
-        case SDL_EVENT_MOUSE_BUTTON_DOWN: if (e.button.button == SDL_BUTTON_LEFT && e.button.clicks == 2) bm::post_event('K', "DoubleClick"); break;
-        case SDL_EVENT_MOUSE_BUTTON_UP: if (e.button.button == SDL_BUTTON_RIGHT) bm::post_event('K', "RightClick"); break;
+        case SDL_EVENT_MOUSE_BUTTON_DOWN: case SDL_EVENT_MOUSE_BUTTON_UP: click(e.button); break;
         case SDL_EVENT_MOUSE_MOTION: show_cursor(); break;
         case SDL_EVENT_FINGER_DOWN: g_press = {SDL_GetTicks(), e.tfinger.x, e.tfinger.y}; break;
         case SDL_EVENT_FINGER_MOTION: if (SDL_fabsf(e.tfinger.x - g_press.x) + SDL_fabsf(e.tfinger.y - g_press.y) > 0.03f) g_press.since = 0; break;
