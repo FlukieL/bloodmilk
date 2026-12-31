@@ -27,7 +27,13 @@ jobs:
       - run: xvfb-run -a tools/build.sh
       - name: Blood tests
         run: PATH="$PWD/.tools/blood-linux-x86_64:$PATH" blood test
-      - run: SKIP_DESKTOP=1 tools/build-android.sh
+      - uses: actions/cache@v5 # the same test key each time, so a new version installs over the old one
+        with:
+          path: ~/.android-key
+          key: android-test-key
+      - run: SKIP_DESKTOP=1 ANDROID_USER_HOME="$HOME/.android-key" tools/build-android.sh
+      - name: Which key it is signed with
+        run: keytool -list -keystore ~/.android-key/debug.keystore -storepass android | grep -i sha-256
       - uses: actions/upload-artifact@v5
         with:
           name: Bloodmilk-android
