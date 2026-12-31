@@ -6,7 +6,7 @@ set -uo pipefail
 root=$(cd "$(dirname "$0")/.." && pwd); out=$root/build/try-android; image='system-images;android-35;google_apis;x86_64'; app=uk.co.lukeharper.bloodmilk
 rm -rf "$out"; mkdir -p "$out"; cmd=$(ls -d "$ANDROID_HOME"/cmdline-tools/*/bin | tail -1)
 PATH=$cmd:$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH
-yes 2>/dev/null | timeout 400 sdkmanager emulator platform-tools "$image" > "$out/sdk.txt" 2>&1 || { tail -5 "$out/sdk.txt"; exit 1; }
+timeout 400 sdkmanager emulator platform-tools "$image" < <(yes 2>/dev/null) > "$out/sdk.txt" 2>&1 || { tr '\r' '\n' < "$out/sdk.txt" | tail -5; exit 1; }
 echo no | avdmanager create avd -f -n bloodmilk -k "$image" -d pixel_6 > /dev/null || exit 1
 emulator -avd bloodmilk -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader -memory 4096 -cores 4 > "$out/emulator.txt" 2>&1 & pid=$!
 trap 'kill $pid 2>/dev/null' EXIT
