@@ -47,7 +47,7 @@ It listens to the microphone. To show what other apps play instead, choose that 
 
 ### Mac
 
-This version has not been tried on a real Mac yet, and nobody has confirmed that it hears what the Mac plays. It has no paid Apple signature, so macOS blocks it the first time. Try to open it, then go to **System Settings**, **Privacy & Security**, and choose **Open Anyway**. Right-click the picture to open the settings.
+This version has no paid Apple signature, so macOS blocks it the first time. Try to open it, then go to **System Settings**, **Privacy & Security**, and choose **Open Anyway**. Right-click the picture to open the settings.
 
 ### Linux
 
