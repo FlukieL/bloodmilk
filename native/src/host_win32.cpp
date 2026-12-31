@@ -363,7 +363,7 @@ LRESULT CALLBACK panel_proc(HWND h, UINT m, WPARAM w, LPARAM l) {
         if (hit != HTCLIENT || y >= r.top + grip()) return hit;
         return x < r.left + corner ? HTTOPLEFT : x >= r.right - corner ? HTTOPRIGHT : HTTOP;
     }
-    if (m == WM_GETMINMAXINFO) { ((MINMAXINFO *)l)->ptMinTrackSize = {560, 420}; return 0; }
+    if (m == WM_GETMINMAXINFO) { ((MINMAXINFO *)l)->ptMinTrackSize = {MulDiv(320, GetDpiForWindow(h), 96), MulDiv(420, GetDpiForWindow(h), 96)}; return 0; }
     return DefWindowProcW(h, m, w, l);
 }
 

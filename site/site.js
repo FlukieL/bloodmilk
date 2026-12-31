@@ -11,6 +11,7 @@ function go() {
   const pages = all('.page'), at = Math.max(0, pages.findIndex(p => '#' + p.id === location.hash)), was = pages.findIndex(p => p.id === open), page = pages[at], here = $('here');
   const link = all('#tabs a')[at], from = { transform: getComputedStyle(here).transform, height: getComputedStyle(here).height }, to = { transform: `translateY(${link.offsetTop}px)`, height: link.offsetHeight + 'px' };
   Object.assign(here.style, to);
+  if (matchMedia('(max-width: 560px)').matches) $('tabs').scrollLeft = link.offsetLeft - ($('tabs').clientWidth - link.offsetWidth) / 2; // along the bottom on a phone
   if (page.id === open) return;
   pages.forEach(p => p.classList.toggle('open', p === page));
   all('#tabs a').forEach(a => a === link ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'));
