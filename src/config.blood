@@ -424,6 +424,12 @@ pub fn Settings.tidy(mut s: Settings) {
     }
 }
 
+/// Reads an exported file. Any other JSON would read as settings with nothing but defaults, so it has to look like one.
+pub fn exported(text: str) -> Option<Settings> {
+    for part in ["\"perf\"", "\"look\"", "\"playlists\"", "\"texts\""] { if !text.contains(part) { return .None } }
+    .Some(std.json.decode<Settings>(text) catch { _ => { return .None } })
+}
+
 pub fn Settings.current_playlist(s: Settings) -> Playlist {
     for p in s.playlists { if p.name == s.playlist { return p.clone() } }
     s.playlists[0].clone()
@@ -450,6 +456,12 @@ test "settings survive a round trip and old files" {
     assert std.json.encode(back) == std.json.encode(s)
     let old = std.json.decode<Settings>("{\"perf\":{\"fps\":144},\"gone\":1}")?
     assert old.perf.fps == 144 && old.perf.vsync && old.events.len() == 4
+}
+
+test "only exported settings can be imported" {
+    let s = Settings { playlist: "Mine" }
+    assert exported(std.json.encode(s)) is .Some(back) && back.playlist == "Mine"
+    assert exported("{}").is_none() && exported("{\"perf\":1,\"look\":2,\"playlists\":3,\"texts\":4}").is_none() && exported("no").is_none()
 }
 
 test "a picture in the texts becomes an image" {

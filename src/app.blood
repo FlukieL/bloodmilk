@@ -143,6 +143,44 @@ pub fn App.save(mut a: App) needs { std.sys.Fs, bloodmilk.native.Host } {
     std.sys.Fs.write_atomic("${a.lib.data}/settings.json", text) catch { _ => { note("Your settings could not be saved.") } }
 }
 
+fn two(n: i64) -> str { if n < 10 { "0$n" } else { "$n" } }
+
+/// Writes every setting to a new file in the exports folder. Empty when that fails.
+priv fn App.write_out(a: App, name: str) -> str needs { std.sys.Fs, bloodmilk.native.Host } {
+    let folder = "${a.lib.data}/exports"
+    let _ = try std.sys.Fs.make_dir_all(folder)
+    let m = moment().0
+    let file = "$name ${m.year}-${two(m.month)}-${two(m.day)} ${two(m.hour)}.${two(m.minute)}.${two(m.second)}.json"
+    let text = std.json.format_pretty(std.json.encode(a.set)) ?? std.json.encode(a.set)
+    std.sys.Fs.write_atomic("$folder/$file", text) catch { _ => { return "" } }
+    file
+}
+
+/// Takes over an exported file, after writing the present settings out beside the exports.
+priv fn App.take_in(mut a: App, path: str) needs { std.sys.Fs, bloodmilk.native.Audio, bloodmilk.native.Gpu, bloodmilk.native.Host } {
+    let text = std.sys.Fs.read_text(path) catch { _ => {
+        note("That file could not be read.")
+        return
+    } }
+    let next = match bloodmilk.config.exported(text) {
+        .Some(s) => s
+        .None => {
+            note("That is not a file of Bloodmilk settings.")
+            return
+        }
+    }
+    if a.write_out("Before import").is_empty() {
+        note("Nothing was imported, because your present settings could not be kept first.")
+        return
+    }
+    // These belong to this PC, and a file must never choose where updates come from.
+    next.updates.repo = a.set.updates.repo.clone()
+    next.output.fullscreen = a.fullscreen
+    a.apply(move next, false)
+    a.touch()
+    note("Settings imported. The ones you had are in the exports folder.")
+}
+
 fn listen(slot: i32, s: bloodmilk.config.Source) needs { bloodmilk.native.Audio } {
     if s.on { let _ = bloodmilk.native.Audio.open(slot, s.kind, s.id) } else { bloodmilk.native.Audio.close(slot) }
 }
@@ -946,10 +984,13 @@ pub fn App.command(mut a: App, json: str) needs { std.sys.Fs, bloodmilk.native.A
             a.hide_browsers = false
         }
         "replace" => { a.replacing = c.index }
-        "folder" => { if c.id == "scenes" || c.id == "transitions" || c.id == "screenshots" {
+        "folder" => { if c.id == "scenes" || c.id == "transitions" || c.id == "screenshots" || c.id == "exports" {
             let _ = try std.sys.Fs.make_dir_all("${a.lib.data}/${c.id}")
             let _ = bloodmilk.native.Host.open_folder("${a.lib.data}/${c.id}".replace("/", "\\"))
         } }
+        "export" => {
+            note(if a.write_out("Bloodmilk settings").is_empty() { "The settings could not be exported." } else { "Settings exported." })
+        }
         "reset" => {
             a.apply(bloodmilk.config.Settings {}, false)
             a.touch()
@@ -986,6 +1027,8 @@ pub fn App.dropped(mut a: App, path: str) needs { std.sys.Fs, bloodmilk.native.A
             a.set.images.push(bloodmilk.config.Image { file: path.clone() })
         }
         a.touch()
+    } else if low.ends_with(".json") {
+        a.take_in(path)
     } else {
         let name = a.lib.install(path) catch { bloodmilk.scenes.Bad { message } => {
             note(message)

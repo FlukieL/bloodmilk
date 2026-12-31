@@ -127,7 +127,9 @@ Bloodmilk follows your display. If it stays lower, look under **Performance**: i
 
 ### Your files
 
-Settings, your scenes and screenshots are in `%APPDATA%\Bloodmilk`. Uninstalling leaves that folder.
+Settings, your scenes, screenshots and exports are in `%APPDATA%\Bloodmilk`. Uninstalling leaves that folder.
+
+**Export settings** under **About** puts every setting in one file, including playlists, text, overlays and events. To use it here or on another PC, press **Import settings** or drop the file onto the picture. Your settings from before are kept in the exports folder. Pictures and your own scenes are not in the file. Web page addresses are, so check for private links before you share it.
 
 ## Privacy
 

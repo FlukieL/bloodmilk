@@ -272,6 +272,10 @@ function sendFiles(files, replace = -1) {
   if (!host || !host.postMessageWithAdditionalObjects) { toast('Drop the picture onto the picture window instead.'); return; }
   jump = replace < 0; send('replace', { index: replace }); host.postMessageWithAdditionalObjects('files', files);
 }
+function importSettings() {
+  if (!host || !host.postMessageWithAdditionalObjects) { toast('Drop the file onto the picture window instead.'); return; }
+  const n = el('input', { type: 'file', accept: '.json', id: 'import-file', onchange: () => n.files.length && host.postMessageWithAdditionalObjects('files', n.files) }); n.click();
+}
 function askFile(replace = -1) { const n = el('input', { type: 'file', accept: '.png,.jpg,.jpeg,.webp,.bmp,.gif,.tif,.tiff', multiple: replace < 0, onchange: () => sendFiles(n.files, replace) }); n.click(); }
 
 // Width and height in shares of the picture's height. `free` can be turned and sized from a corner.
@@ -584,6 +588,8 @@ const pages = {
       el('h2', {}, 'Updates'), check('Check when Bloodmilk starts', S.updates, 'check', S.updates.auto ? 'Automatic updates always check.' : null), check('Update automatically', S.updates, 'auto', full.updatable ? 'Downloads a new version and installs it when you close Bloodmilk, never during a show.' : 'Works in the installed and portable versions. This copy only tells you about new ones.', draw), el('div', { className: 'row' }, button('Check now', () => { update = { state: '' }; send('check_update'); }), o && full.updatable && update.state !== 'downloading' && button('Install and restart', () => send('install_update'), { className: 'main' })), el('p', {}, m || ''), o && o.notes && el('pre', {}, o.notes),
       el('h2', {}, 'GitHub'), el('p', {}, 'Source code, new versions, and the place to report a problem or share a scene.'), button(full.home.replace('https://', ''), () => send('website'), { id: 'website' }),
       el('h2', {}, 'Hotkeys'), el('p', {}, 'F1 in the picture window shows them. Change them under Keys.'),
+      el('h2', {}, 'Your settings in a file'), el('p', {}, 'Export puts every setting in one file, including playlists, text, overlays and events. Import replaces all your settings with those in a file, and keeps the ones you had in the exports folder.'),
+      el('div', { className: 'row' }, button('Export settings', () => { send('settings', { settings: S }); send('export'); send('folder', { id: 'exports' }); }, { id: 'export', className: 'main' }), button('Import settings', importSettings, { id: 'import' })), el('p', { className: 'tip' }, 'Pictures and your own scenes are not in the file, only where the pictures are. Web page addresses are, so look for private links before you share it.'),
       el('h2', {}, 'Start again'), el('p', {}, 'Puts every setting back, including text, overlays, events and playlists. Your scene files stay.'), button('Reset all settings', e => { if (e.target.dataset.sure) send('reset'); else { e.target.dataset.sure = 1; e.target.textContent = 'Press again to reset everything'; } })];
   },
 };
