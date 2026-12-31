@@ -149,7 +149,7 @@ function refind() {
 function skip(id, out) { S.skipped = S.skipped.filter(x => x !== id); if (out) S.skipped.push(id); changed(); refind(); toast(out ? `${sceneName(id)} is left out of All scenes.` : `${sceneName(id)} is back in All scenes.`); }
 function skipNote() {
   const n = ofKind('scene').filter(s => skips(s.id)).length;
-  return n ? [el('span', {}, `${n} left out of All scenes and tag playlists.`), button('Bring all back', () => { S.skipped = []; changed(); refind(); }, { className: 'quiet' })] : [el('span', {}, `${matchMedia('(pointer: coarse)').matches ? 'Hold' : 'Right-click'} a scene to leave it out of All scenes.`)];
+  return n ? [el('span', {}, `${n} left out of All scenes and tag playlists.`), button('Bring all back', () => { S.skipped = []; changed(); refind(); }, { className: 'quiet' })] : [];
 }
 // A small menu at the mouse, or at the button when a key opened it.
 function menu(e, items) {
@@ -169,7 +169,7 @@ addEventListener('pointerdown', e => { if ($('menu') && !$('menu').contains(e.ta
 for (const k of ['blur', 'resize', 'wheel']) addEventListener(k, closeMenu);
 function playMix() {
   const tags = [...picked], name = mixName(tags), old = S.playlists.find(p => p.name === name);
-  if (old) Object.assign(old, { tags, scenes: [], pins: [] }); else S.playlists.push({ ...structuredClone(playingList()), name, tags, scenes: [], pins: [] });
+  if (old) Object.assign(old, { tags, scenes: [], without: [], pins: [] }); else S.playlists.push({ ...structuredClone(playingList()), name, tags, scenes: [], without: [], pins: [] });
   S.playlist = name; S.auto = true; draft = null; again(); toast(`Playing "${name}". It is saved under Playlists.`);
 }
 function rows() {
@@ -193,7 +193,7 @@ function saveDraft() {
   if (!name) do name = 'Playlist ' + ++n; while (S.playlists.some(p => p.name === name));
   const old = S.playlists.find(p => p.name === name), now = S.playlists.find(p => p.name === S.playlist) || S.playlists[0];
   const pins = draft.scenes.filter(id => draft.pins[id]).map(id => ({ scene: id, theme: draft.pins[id] }));
-  if (old) Object.assign(old, { scenes: [...draft.scenes], pins, tags: [] }); else S.playlists.push({ ...structuredClone(now), name, scenes: [...draft.scenes], pins, tags: [] });
+  if (old) Object.assign(old, { scenes: [...draft.scenes], without: [], pins, tags: [] }); else S.playlists.push({ ...structuredClone(now), name, scenes: [...draft.scenes], without: [], pins, tags: [] });
   S.playlist = name; draft = null; again(); toast(`Saved and playing "${name}".`);
 }
 function builder() {
@@ -514,7 +514,7 @@ const pages = {
         const name = mixName(now), same = p.name === mixName(p.tags) && !S.playlists.some(x => x.name === name);
         p.tags = now; if (same) p.name = S.playlist = name; again();
       }, 1)] :
-      el('p', {}, p.scenes.length ? `${p.scenes.length} scenes: ${p.scenes.map(sceneName).join(', ')}.` : 'Plays every scene, new ones included.'),
+      el('p', {}, p.scenes.length ? `${p.scenes.length} scenes: ${p.scenes.map(sceneName).join(', ')}.` : `Plays every scene${p.without.length ? ` except ${p.without.map(sceneName).join(' and ')}` : ''}, new ones included.`),
       el('div', { className: 'row' }, button(p.scenes.length && !p.tags.length ? 'Edit its scenes' : 'Build a playlist', () => { draft = null; tab = 'Scenes'; draw(); }), button('Delete', () => { S.playlists = S.playlists.filter(x => x !== p); S.playlist = S.playlists[0].name; draft = null; again(); }, { disabled: S.playlists.length < 2, className: 'quiet' })),
       range('Time per scene', p, 'seconds', 5, 300, 1, null, v => v + ' s'), check('Shuffle', p, 'shuffle', 'Off plays the scenes in the order of the list.'), check('Change on the beat', p, 'on_beat', 'Waits up to four seconds for a beat.'),
       colorChoice(p), el('h2', {}, 'Transitions'), range('Length', S.transition, 'seconds', 0, 15, 0.1, null, v => (+v).toFixed(1) + ' s'),

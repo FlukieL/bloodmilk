@@ -59,6 +59,8 @@ try {
   ok('scenes listed', await js('full.scenes.length') >= 45, await js('full.scenes.length'));
   for (const t of await js('Object.keys(pages)')) { await js(`tab = '${t}'; draw()`); await sleep(150); await picture('panel-' + t); ok('tab ' + t, await js(`document.querySelectorAll('#page h2').length > 0`)); }
 
+  ok('a new copy plays the Default playlist', await js(`S.playlist === 'Default' && S.playlists.map(p => p.name).join() === 'All scenes,Default' && S.playlists[1].without.join() === 'fuzzy_friends,jump_quest'`));
+  await js(`S.playlists[1].without = ofKind('scene').map(s => s.id).filter(id => id !== 'silk_flow' && id !== 'glass_cells'); again(); send('play', { id: 'silk_flow' })`); await until(() => js(`live.scene === 'silk_flow'`)); await sleep(400); await js(`send('next')`); ok('a playlist skips what it is without', await until(() => js(`live.scene === 'glass_cells'`)), await js('live.scene')); await js(`S.playlists[1].without = ['fuzzy_friends', 'jump_quest']; again()`);
   await js(`tab = 'Scenes'; draw(); document.querySelector('[data-scene=neon_highway]').click()`);
   ok('clicking a scene plays it', await until(() => js(`live.scene === 'neon_highway'`)));
   ok('every scene has a small picture', await until(() => js(`document.querySelectorAll('#library .item').length === document.querySelectorAll('#library img').length`)));

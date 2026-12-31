@@ -287,9 +287,10 @@ pub fn Library.playable(lib: Library, i: u64, kind: Kind) -> bool {
 }
 
 /// The ids a playlist can use, in its order. A playlist with tags plays every
-/// scene that has one of them, so new scenes join by themselves. `skipped` scenes only
+/// scene that has one of them, so new scenes join by themselves. One with neither plays every
+/// scene but those in `without`. `skipped` scenes only
 /// play where they were picked by hand, or when nothing else is left.
-pub fn Library.pool(lib: Library, wanted: Vec<str>, tags: Vec<str>, skipped: Vec<str>) -> Vec<str> {
+pub fn Library.pool(lib: Library, wanted: Vec<str>, tags: Vec<str>, without: Vec<str>, skipped: Vec<str>) -> Vec<str> {
     let out: Vec<str> = []
     for i in 0..lib.scenes.len() {
         if !lib.playable(i, .Scene) || skipped.contains(lib.scenes[i].id) { continue }
@@ -298,7 +299,7 @@ pub fn Library.pool(lib: Library, wanted: Vec<str>, tags: Vec<str>, skipped: Vec
     if !out.is_empty() { return out }
     for w in wanted { if lib.index(w) is .Some(i) && lib.playable(i, .Scene) { out.push(w.clone()) } }
     if !out.is_empty() { return out }
-    for i in 0..lib.scenes.len() { if lib.playable(i, .Scene) && !skipped.contains(lib.scenes[i].id) { out.push(lib.scenes[i].id.clone()) } }
+    for i in 0..lib.scenes.len() { if lib.playable(i, .Scene) && !skipped.contains(lib.scenes[i].id) && !without.contains(lib.scenes[i].id) { out.push(lib.scenes[i].id.clone()) } }
     if !out.is_empty() { return out }
     for i in 0..lib.scenes.len() { if lib.playable(i, .Scene) { out.push(lib.scenes[i].id.clone()) } }
     out

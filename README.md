@@ -93,7 +93,7 @@ Change any of them under **Keys** in the settings.
 
 ### Playlists and tags
 
-Under **Scenes**, drag scenes from the list into the playlist, drag them into order, give it a name and save.
+Under **Scenes**, drag scenes from the list into the playlist, drag them into order, give it a name and save. Two playlists are there from the start: **All scenes**, and **Default**, which leaves out Fuzzy Friends and Jump Quest.
 
 Every scene has tags such as calm, retro or trippy. Pick some above the scene list and press **Play these** for a playlist that follows them. Scenes you add later join it by themselves when they have one of its tags.
 

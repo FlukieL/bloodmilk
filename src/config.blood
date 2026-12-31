@@ -48,6 +48,8 @@ pub struct Playlist {
     pub name: str = "All scenes"
     /// Scene ids. Empty means every scene.
     pub scenes: Vec<str> = []
+    /// Scene ids that a playlist of every scene leaves out.
+    pub without: Vec<str> = []
     /// With tags, it plays every scene that has one of them, and `scenes` is not used.
     pub tags: Vec<str> = []
     pub shuffle: bool = true
@@ -64,6 +66,9 @@ pub struct Playlist {
     /// Scenes that always bring a scheme of their own.
     pub pins: Vec<Pin> = []
 }
+
+/// What a new copy plays: every scene, new ones included, but these two.
+fn usual() -> Playlist { Playlist { name: "Default", without: ["fuzzy_friends", "jump_quest"] } }
 
 @derive(std.Json)
 pub struct Pin { pub scene: str = "", pub theme: str = "" }
@@ -279,8 +284,10 @@ pub struct Settings {
     pub audio: AudioIn = AudioIn {}
     pub look: Look = Look {}
     pub themes: Vec<bloodmilk.theme.Theme> = []
-    pub playlists: Vec<Playlist> = [Playlist {}]
-    pub playlist: str = "All scenes"
+    pub playlists: Vec<Playlist> = [Playlist {}, usual()]
+    pub playlist: str = "Default"
+    /// Whether "Default" was added to settings from before 0.7.0, so that deleting it lasts.
+    pub usual_added: bool = false
     /// Scene ids left out of playlists that fill themselves: All scenes, and those with tags.
     pub skipped: Vec<str> = []
     pub auto: bool = true
@@ -341,6 +348,12 @@ pub fn Settings.tidy(mut s: Settings) {
     s.audio.layer.gain = fix(s.audio.layer.gain, 0.0, 20.0)
     s.transition.seconds = fix(s.transition.seconds, 0.0, 30.0)
     if s.playlists.is_empty() { s.playlists.push(Playlist {}) }
+    if !s.usual_added {
+        let known = false
+        for p in s.playlists { if p.name == "Default" { known = true } }
+        if !known { s.playlists.push(usual()) }
+        s.usual_added = true
+    }
     for p in mut s.playlists {
         p.seconds = fix(p.seconds, 2.0, 86400.0)
         p.color_seconds = fix(p.color_seconds, 0.0, 86400.0)
@@ -447,9 +460,19 @@ test "a picture in the texts becomes an image" {
     assert s.texts.len() == 2 && s.texts[0].text == "hi" && s.texts[1].image == "b.png"
 }
 
+test "older settings get the Default playlist once and keep playing their own" {
+    let s = std.json.decode<Settings>("{\"playlists\":[{\"name\":\"All scenes\"},{\"name\":\"Mine\"}],\"playlist\":\"Mine\"}")?
+    s.tidy()
+    assert s.playlists.len() == 3 && s.playlists[2].without.len() == 2 && s.current_playlist().name == "Mine"
+    let _ = try s.playlists.pop()
+    s.tidy()
+    assert s.playlists.len() == 2
+    assert Settings {}.current_playlist().name == "Default"
+}
+
 test "tidy repairs bad values" {
     let s = std.json.decode<Settings>("{\"perf\":{\"fps\":5,\"scale\":99},\"playlists\":[],\"browsers\":[{\"crop\":[2]}]}")?
     s.tidy()
-    assert s.perf.fps == 10 && s.perf.scale == 2.0 && s.playlists.len() == 1
+    assert s.perf.fps == 10 && s.perf.scale == 2.0 && s.playlists.len() == 2
     assert s.browsers[0].crop.len() == 4 && s.browsers[0].crop[0] <= 0.95
 }
