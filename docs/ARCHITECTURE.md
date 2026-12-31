@@ -32,12 +32,13 @@ settings.json <-> config.blood <-> app.blood -> gfx.blood -> gpu_vulkan.cpp -> w
 | `site` | The website, bloodmilk.lukeharper.co.uk. `node site/build.mjs` makes it in `build/site` from the README, the scenes and the panel's own style and code. `live.js` runs the scenes in the page with WebGL 2 and made-up music levels, over a picture of each for browsers that cannot. A push to `main` publishes it. |
 | `assets/shaders` | Engine shaders, and `common.glsl`, which every scene gets. |
 | `tests/app-test.mjs` | Drives the real app through its control panel. |
+| `tests/overlay-test.mjs` | The same for text, images and web pages, and arranging them with the mouse. |
 
 ## A frame
 
 1. `App.poll` handles keys, panel messages, dropped files and finished downloads.
 2. `App.advance` analyses the sound, runs events and moves the playlist on.
-3. `App.draw` runs each scene (`warp`, then `comp`), mixes two of them during a transition, adds the layer and the event effect, applies the look (`grade.frag`), then draws browser overlays and text.
+3. `App.draw` runs each scene (`warp`, then `comp`), mixes two of them during a transition, adds the layer and the event effect, applies the look (`grade.frag`), then draws web pages, images and text, in that order.
 
 A scene with a `path` function also fills a 128-point texture with the curve for text. `text.frag` finds the nearest point on it for each pixel and bends the text there. During a transition it blends the two scenes' curves.
 
@@ -50,9 +51,11 @@ Every draw is one triangle covering the target, with one uniform block and up to
 ## Threads
 
 Blood runs on the main thread and owns Vulkan. A second thread owns the windows and WebView2, so dragging a window never stalls the picture. Each open sound device has its own thread. Native code reports back only through `bm_host_poll`, as a kind letter and text:
-`K` key, `P` panel message, `D` dropped file, `B` a message for the user, `H` finished download, `Q` quit, `W` the controls were moved, `F` the driver's frame limit and the installed fonts.
+`K` key, `P` panel message, `D` file dropped or chosen, `B` a message for the user, `H` finished download, `Q` quit, `W` the controls were moved, `F` the driver's frame limit and the installed fonts.
 
 ## The panel
+
+The Overlays page arranges text, images and web pages on a small copy of the picture. The page asks for one with `preview`, `bm_gpu_preview` shrinks the finished frame on the graphics card, and a thread makes a JPEG of it. The page asks for the next one when it arrives, about 15 to 20 times a second, and only while it can be seen. Sizes of texts and images come with the live message, so `boxOf` in `panel.js` can put a frame around each. A chosen or dropped file reaches native code as an object, since a page never learns a file's path.
 
 The panel sends `{cmd, id, index, settings}`. It edits a copy of the settings and sends the whole document back, and `App.apply` restarts only what changed. The app sends `full` (everything), `live` (about ten times a second), `note` and `update`.
 

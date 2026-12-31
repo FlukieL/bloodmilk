@@ -31,7 +31,7 @@ pub fn actions() -> Vec<Action> {
         action("theme_next", "Next colour scheme", "Picture", "C")
         action("theme_prev", "Previous colour scheme", "Picture", "Shift+C")
         action("theme_random", "New random colours", "Picture", "V")
-        action("texts", "Text on or off", "Picture", "T")
+        action("texts", "Text and images on or off", "Picture", "T")
         action("browsers", "Browser overlays on or off", "Picture", "B")
         action("layer", "Second layer on or off", "Picture", "M")
         action("help", "Show or hide this list", "Window", "F1")

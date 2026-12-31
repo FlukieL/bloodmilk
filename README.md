@@ -13,7 +13,8 @@ This is an alpha version. Expect rough edges.
 - 36 scenes, 3 overlay layers, 4 event effects and 10 transitions. Each is [one text file](docs/SCENES.md) you can edit live and share.
 - Reacts to any output or input device, with beat detection. A second layer can react to its own input, such as a microphone.
 - 10 colour schemes that apply to every scene, plus your own and random ones.
-- Text and logos, and web pages as overlays, with transparent pages or a colour, dark or light key.
+- Text, images and web pages on top, arranged with the mouse on a live preview: drag, resize and turn. Images and pages can be see-through, or lose a coloured, dark or light background.
+- Text can follow a circle, a wave or the shapes in a scene, scroll as a marquee, and come and go.
 - Playlists with shuffle, timing, changes on the beat, and tags that fill them for you.
 - Events by date, by time or by key: New Year fireworks with a countdown, birthdays, snow, hearts.
 - Runs at your display's own frame rate, with render size, automatic quality, sharpening, and NVIDIA Reflex where the card has it.
@@ -61,7 +62,7 @@ For streaming, capture the Bloodmilk window in OBS with Window Capture or Game C
 | R | Reset the scene's sliders |
 | C, Shift+C | Next, previous colour scheme |
 | V | New random colours |
-| T, B, M | Text, browser overlays, second layer on or off |
+| T, B, M | Text and images, web pages, second layer on or off |
 | 1 to 9, 0 | Start an event, stop it |
 | F12 | Screenshot |
 

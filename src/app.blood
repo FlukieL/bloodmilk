@@ -74,6 +74,10 @@ pub struct App {
     /// The texts as they are in this frame, without those that are away.
     pub texts: Vec<bloodmilk.config.Text> = []
     pub timers: Vec<Timer> = []
+    pub images: Vec<bloodmilk.config.Image> = []
+    pub image_timers: Vec<Timer> = []
+    /// The image that the next dropped or chosen picture replaces, or -1 to add one.
+    pub replacing: i64 = -1
     pub title: str = ""
     pub title_in: f32 = 0.0
     pub hide_browsers: bool = false
@@ -358,12 +362,22 @@ pub fn App.send_live(a: App) needs { bloodmilk.native.Audio, bloodmilk.native.Gp
         main.push(a.main.fast[i])
         side.push(a.side.fast[i])
     }
+    let words: Vec<bloodmilk.panel.Size> = []
+    let high = std.f32.max(a.stage.out_h.to_f32(), 1.0)
+    for i in 0..a.set.texts.len() {
+        let k = bloodmilk.gfx.enlarge(a.set.texts[i], high) / high
+        words.push(if i < a.stage.sprites.len() { bloodmilk.panel.Size { w: a.stage.sprites[i].w.to_f32() * k, h: a.stage.sprites[i].h.to_f32() * k } } else { bloodmilk.panel.Size { w: 0.0, h: 0.0 } })
+    }
+    let pictures: Vec<bloodmilk.panel.Size> = []
+    for i in 0..a.set.images.len() {
+        pictures.push(if i < a.stage.pictures.len() { bloodmilk.panel.Size { w: a.stage.pictures[i].w.to_f32(), h: a.stage.pictures[i].h.to_f32(), failed: a.stage.pictures[i].tex <= 0 } } else { bloodmilk.panel.Size { w: 0.0, h: 0.0 } })
+    }
     let left = if a.set.auto { std.f32.max(a.set.current_playlist().seconds - a.played, 0.0) } else { -1.0 }
     bloodmilk.native.Host.send(std.json.encode(bloodmilk.panel.Live {
         fps: a.fps, gpu_ms: bloodmilk.native.Gpu.ms(), width: a.stage.w, height: a.stage.h, scale: a.scale,
         scene: a.showing(), theme: if a.event_theme.is_empty() { a.theme_name() } else { a.event_theme.clone() }, colors: a.scheme().colors.clone(), left, main, layer: side,
         main_state: bloodmilk.native.Audio.state(0), layer_state: bloodmilk.native.Audio.state(1), loud: a.side.loud, layer_shown: a.layer_shown,
-        beat: a.main.beat, bpm: a.main.bpm, event: a.event_name.clone(), upcoming: a.upcoming.clone(), upcoming_in: a.upcoming_in,
+        beat: a.main.beat, bpm: a.main.bpm, event: a.event_name.clone(), upcoming: a.upcoming.clone(), upcoming_in: a.upcoming_in, words, pictures, texts_hidden: a.hide_text, pages_hidden: a.hide_browsers,
     }))
 }
 
@@ -477,21 +491,39 @@ fn banner(text: str, size: f32, y: f32) -> bloodmilk.config.Text {
 /// When a text that comes and goes began. It starts again when its times change.
 pub struct Timer { pub key: str = "", pub age: f32 = 0.0 }
 
+/// How visible it is now, 0..1.
+priv fn Timer.seen(mut t: Timer, on: bool, timed: bool, every: f32, stay: f32, fade: f32, dt: f32) -> f32 {
+    if !timed { t.key = "" }
+    if !on || !timed { return 1.0 }
+    let key = "$every|$stay|$fade"
+    if t.key != key {
+        t.key = key
+        t.age = 0.0
+    } else { t.age += dt }
+    if t.age >= every { t.age -= every }
+    bloodmilk.show.come_and_go(t.age, every, stay, fade)
+}
+
 priv fn App.time_texts(mut a: App, dt: f32) {
     let now = a.set.texts.clone()
     a.timers.truncate(now.len())
     while a.timers.len() < now.len() { a.timers.push(Timer {}) }
     for i in 0..now.len() {
-        if !now[i].timed { a.timers[i].key = "" }
-        if !now[i].on || !now[i].timed { continue }
-        let key = "${now[i].every}|${now[i].stay}|${now[i].fade}"
-        if a.timers[i].key != key { a.timers[i] = Timer { key, age: 0.0 } } else { a.timers[i].age += dt }
-        if a.timers[i].age >= now[i].every { a.timers[i].age -= now[i].every }
-        let seen = bloodmilk.show.come_and_go(a.timers[i].age, now[i].every, now[i].stay, now[i].fade)
+        let seen = a.timers[i].seen(now[i].on, now[i].timed, now[i].every, now[i].stay, now[i].fade, dt)
         now[i].opacity *= seen
         if seen <= 0.0 { now[i].on = false }
     }
     a.texts = move now
+    let pictures = a.set.images.clone()
+    a.image_timers.truncate(pictures.len())
+    while a.image_timers.len() < pictures.len() { a.image_timers.push(Timer {}) }
+    for i in 0..pictures.len() {
+        let m = pictures[i].clone()
+        let seen = a.image_timers[i].seen(m.on, m.timed, m.every, m.stay, m.fade, dt)
+        pictures[i].opacity *= seen
+        if seen <= 0.0 { pictures[i].on = false }
+    }
+    a.images = move pictures
 }
 
 /// The scene, resolution and frame rate, for the title bar.
@@ -571,7 +603,11 @@ pub fn App.draw(mut a: App, w: i32, h: i32, dt: f32) needs { bloodmilk.native.Gp
     if !a.hide_browsers {
         for i in 0..a.set.browsers.len() { if a.set.browsers[i].on { a.stage.browser(i.to_i32(), a.set.browsers[i], beat) } }
     }
-    if !a.hide_text { for i in 0..texts.len() { if texts[i].on { a.stage.text(i, texts[i], 0, w, h, 1.0, beat) } } }
+    a.stage.keep_pictures(a.images.len())
+    if !a.hide_text {
+        for i in 0..a.images.len() { if a.images[i].on { a.stage.picture(i, a.images[i], beat) } }
+        for i in 0..texts.len() { if texts[i].on { a.stage.text(i, texts[i], 0, w, h, 1.0, beat) } }
+    }
     let extra = texts.len()
     if a.count > 0 {
         let t = banner("${a.count}", 0.45, 0.5)
@@ -818,7 +854,7 @@ pub fn App.perform(mut a: App, action: str) needs { std.sys.Fs, bloodmilk.native
         }
         "texts" => {
             a.hide_text = !a.hide_text
-            a.flash(on_off("Text", !a.hide_text))
+            a.flash(on_off("Text and images", !a.hide_text))
         }
         "browsers" => {
             a.hide_browsers = !a.hide_browsers
@@ -898,6 +934,16 @@ pub fn App.command(mut a: App, json: str) needs { std.sys.Fs, bloodmilk.native.A
         "event" => { a.start_event(c.index) }
         "stop_event" => { a.stop_event() }
         "screenshot" => { a.screenshot() }
+        "preview" => { // index: how wide the panel shows it, in pixels
+            let wide = std.num.min(std.num.max(c.index, 64), 1280).to_f32()
+            let tall = std.f32.clamp(wide * a.stage.out_h.to_f32() / std.f32.max(a.stage.out_w.to_f32(), 1.0), 16.0, 1280.0)
+            let _ = bloodmilk.native.Gpu.preview(wide.to_i32(), tall.to_i32())
+        }
+        "unhide" => {
+            a.hide_text = false
+            a.hide_browsers = false
+        }
+        "replace" => { a.replacing = c.index }
         "folder" => { if c.id == "scenes" || c.id == "transitions" || c.id == "screenshots" {
             let _ = try std.sys.Fs.make_dir_all("${a.lib.data}/${c.id}")
             let _ = bloodmilk.native.Host.open_folder("${a.lib.data}/${c.id}".replace("/", "\\"))
@@ -922,10 +968,21 @@ pub fn App.command(mut a: App, json: str) needs { std.sys.Fs, bloodmilk.native.A
     }
 }
 
+fn is_picture(low: str) -> bool {
+    for end in [".png", ".jpg", ".jpeg", ".webp", ".bmp", ".gif", ".tif", ".tiff"] { if low.ends_with(end) { return true } }
+    false
+}
+
 pub fn App.dropped(mut a: App, path: str) needs { std.sys.Fs, bloodmilk.native.Audio, bloodmilk.native.Gpu, bloodmilk.native.Host } {
     let low = std.text.ascii_lower_str(path)
-    if low.ends_with(".png") || low.ends_with(".jpg") || low.ends_with(".jpeg") {
-        a.set.texts.push(bloodmilk.config.Text { text: "", image: path.clone(), size: 0.25, y: 0.5, glow: 0.0 })
+    let at = a.replacing
+    a.replacing = -1
+    if is_picture(low) {
+        if at >= 0 && at.to_u64() < a.set.images.len() {
+            a.set.images[at.to_u64()].file = path.clone()
+        } else {
+            a.set.images.push(bloodmilk.config.Image { file: path.clone() })
+        }
         a.touch()
     } else {
         let name = a.lib.install(path) catch { bloodmilk.scenes.Bad { message } => {

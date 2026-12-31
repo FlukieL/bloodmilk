@@ -53,13 +53,17 @@ int32_t bm_pass(int32_t target, int32_t pipe, const int32_t *tex, size_t tex_cou
 int32_t bm_frame_end(void);
 // Saves the frame in progress as PNG when bm_frame_end runs.
 int32_t bm_gpu_capture(const uint8_t *path, size_t len);
+// Sends the frame in progress to the control panel as {"t":"preview","jpg":"<base64>"},
+// made this small. It arrives a frame or two later and never holds the picture up.
+int32_t bm_gpu_preview(int32_t w, int32_t h);
 
 // ---- Window and events (host_win32.cpp) ------------------------------------
 int32_t bm_host_start(const uint8_t *title, size_t title_len, const uint8_t *data_dir, size_t data_len,
                       const uint8_t *ui_dir, size_t ui_len, int32_t w, int32_t h);
 void bm_host_stop(void);
 // Copies the next event and returns its length, 0 when there is none. The first
-// byte is the kind: K key, R key repeat, P panel JSON, D dropped path, B browser note,
+// byte is the kind: K key, R key repeat, P panel JSON, D path of a file dropped on
+// either window or chosen in the panel, B browser note,
 // H network result, Q quit.
 int32_t bm_host_poll(uint8_t *out, size_t cap);
 void bm_host_fullscreen(int32_t on, int32_t monitor); // monitor -1 = current

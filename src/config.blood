@@ -95,7 +95,8 @@ pub struct Layer {
 pub struct Text {
     pub on: bool = true
     pub text: str = "Bloodmilk"
-    /// A picture to show in place of the text.
+    /// Old settings could show a picture in place of the text. Now only for pictures that scroll
+    /// or follow a shape: `tidy` moves the others to `images`.
     pub image: str = ""
     pub font: str = "Segoe UI"
     /// Height as a share of the output height.
@@ -137,6 +138,8 @@ pub struct Text {
     pub scroll_gap: f32 = 0.1
     /// Extra space between letters, as a share of the text size.
     pub spacing: f32 = 0.0
+    /// Degrees, clockwise. Not for text that scrolls or follows a shape.
+    pub turn: f32 = 0.0
     /// Come and go: show for `stay` seconds, every `every` seconds.
     pub timed: bool = false
     pub every: f32 = 300.0
@@ -169,6 +172,34 @@ pub struct Browser {
     pub crop: Vec<f32> = [0.0, 0.0, 0.0, 0.0]
     pub tint: f32 = 0.0
     pub pulse: f32 = 0.0
+    /// Degrees, clockwise.
+    pub turn: f32 = 0.0
+}
+
+/// A picture file over the visuals. The background settings are the ones in Browser.
+@derive(std.Json)
+pub struct Image {
+    pub on: bool = true
+    pub file: str = ""
+    /// Centre position, 0..1 from the top left.
+    pub x: f32 = 0.5
+    pub y: f32 = 0.5
+    /// Height of the whole picture, before cropping, as a share of the output height.
+    pub size: f32 = 0.3
+    pub turn: f32 = 0.0
+    pub opacity: f32 = 1.0
+    pub key: str = "none"
+    pub key_color: str = "#00ff00"
+    pub similarity: f32 = 0.12
+    pub softness: f32 = 0.08
+    pub spill: f32 = 0.1
+    pub crop: Vec<f32> = [0.0, 0.0, 0.0, 0.0]
+    pub tint: f32 = 0.0
+    pub pulse: f32 = 0.0
+    pub timed: bool = false
+    pub every: f32 = 300.0
+    pub stay: f32 = 60.0
+    pub fade: f32 = 2.0
 }
 
 @derive(std.Json)
@@ -240,6 +271,7 @@ pub struct Settings {
     pub params: Vec<SceneParams> = []
     pub layer: Layer = Layer {}
     pub texts: Vec<Text> = []
+    pub images: Vec<Image> = []
     pub browsers: Vec<Browser> = []
     pub events: Vec<Event> = starter_events()
     pub updates: Updates = Updates {}
@@ -290,7 +322,31 @@ pub fn Settings.tidy(mut s: Settings) {
     }
     s.layer.threshold = fix(s.layer.threshold, 0.0, 1.0)
     s.layer.hold = fix(s.layer.hold, 0.0, 60.0)
+    let words: Vec<Text> = []
+    for t in s.texts {
+        if t.image.is_empty() || !t.follow.is_empty() || !t.scroll.is_empty() {
+            words.push(t.clone())
+        } else {
+            s.images.push(Image { on: t.on, file: t.image.clone(), x: t.x, y: t.y, size: t.size, opacity: t.opacity, pulse: t.pulse, timed: t.timed, every: t.every, stay: t.stay, fade: t.fade })
+        }
+    }
+    s.texts = move words
+    for m in mut s.images {
+        // Windows copies a path with quotes around it.
+        m.file = m.file.replace("\"", "").trim().clone()
+        m.x = fix(m.x, -1.0, 2.0)
+        m.y = fix(m.y, -1.0, 2.0)
+        m.size = fix(m.size, 0.01, 4.0)
+        m.turn = fix(m.turn, -360.0, 360.0)
+        m.opacity = fix(m.opacity, 0.0, 1.0)
+        m.every = fix(m.every, 1.0, 86400.0)
+        m.stay = fix(m.stay, 1.0, 86400.0)
+        m.fade = fix(m.fade, 0.0, 60.0)
+        while m.crop.len() < 4 { m.crop.push(0.0) }
+        for c in mut m.crop { c = fix(c, 0.0, 0.49) }
+    }
     for t in mut s.texts {
+        t.turn = fix(t.turn, -360.0, 360.0)
         t.size = fix(t.size, 0.01, 1.0)
         t.outline = fix(t.outline, 0.0, 20.0)
         t.radius = fix(t.radius, 0.05, 2.0)
@@ -309,6 +365,7 @@ pub fn Settings.tidy(mut s: Settings) {
         b.height = clamp_i(b.height, 16, 4096)
         b.fps = clamp_i(b.fps, 1, 120)
         b.scale = fix(b.scale, 0.01, 4.0)
+        b.turn = fix(b.turn, -360.0, 360.0)
         while b.crop.len() < 4 { b.crop.push(0.0) }
         for c in mut b.crop { c = fix(c, 0.0, 0.49) }
     }
@@ -344,6 +401,14 @@ test "settings survive a round trip and old files" {
     assert std.json.encode(back) == std.json.encode(s)
     let old = std.json.decode<Settings>("{\"perf\":{\"fps\":144},\"gone\":1}")?
     assert old.perf.fps == 144 && old.perf.vsync && old.events.len() == 4
+}
+
+test "a picture in the texts becomes an image" {
+    let s = std.json.decode<Settings>("{\"texts\":[{\"image\":\"a.png\",\"size\":0.25,\"x\":0.2},{\"text\":\"hi\"},{\"image\":\"b.png\",\"scroll\":\"left\"}]}")?
+    s.tidy()
+    s.tidy()
+    assert s.images.len() == 1 && s.images[0].file == "a.png" && s.images[0].size == 0.25 && s.images[0].x == 0.2
+    assert s.texts.len() == 2 && s.texts[0].text == "hi" && s.texts[1].image == "b.png"
 }
 
 test "tidy repairs bad values" {

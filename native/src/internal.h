@@ -43,6 +43,9 @@ inline int32_t give(const std::string &s, uint8_t *out, size_t cap) {
 
 // Upload with a source row pitch, for bitmaps and browser frames.
 int gpu_upload_rows(int32_t id, const void *src, size_t pitch);
+// Makes a JPEG on another thread and sends it to the panel. Skipped while one is being made.
+void send_preview(int w, int h, const uint8_t *bgra);
+void stop_preview();
 bool save_png(const std::wstring &path, int w, int h, const uint8_t *bgra);
 
 // Runs on the host thread.

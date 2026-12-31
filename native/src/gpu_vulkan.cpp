@@ -38,7 +38,7 @@
     X(vkCreateSemaphore) X(vkDestroySemaphore) X(vkWaitSemaphores) X(vkQueueSubmit2) \
     X(vkCmdPipelineBarrier2) X(vkCmdBeginRendering) X(vkCmdEndRendering) X(vkCmdBindPipeline) \
     X(vkCmdBindDescriptorSets) X(vkCmdSetViewport) X(vkCmdSetScissor) X(vkCmdDraw) \
-    X(vkCmdCopyBufferToImage) X(vkCmdCopyImageToBuffer) X(vkCreateQueryPool) X(vkDestroyQueryPool) \
+    X(vkCmdCopyBufferToImage) X(vkCmdCopyImageToBuffer) X(vkCmdBlitImage) X(vkCreateQueryPool) X(vkDestroyQueryPool) \
     X(vkCmdResetQueryPool) X(vkCmdWriteTimestamp2) X(vkGetQueryPoolResults)
 #define REFLEX_FNS(X) X(vkSetLatencySleepModeNV) X(vkLatencySleepNV) X(vkSetLatencyMarkerNV)
 
@@ -62,6 +62,7 @@ struct Tex {
 struct Frame {
     VkCommandPool pool = 0; VkCommandBuffer cmd = 0; VkFence fence = 0; VkSemaphore acquired = 0;
     VkDescriptorPool desc = 0; Buffer ubo; std::vector<Buffer> staging; VkQueryPool query = 0; bool timed = false;
+    Buffer small; int small_w = 0, small_h = 0; // a preview on its way to the panel
 };
 
 HMODULE g_lib;
@@ -84,7 +85,7 @@ std::mutex g_pipe_lock; std::condition_variable g_pipe_work, g_pipe_done;
 std::deque<std::shared_ptr<Pipe>> g_pipe_queue; std::vector<std::thread> g_pipe_threads; bool g_pipe_stop = false;
 std::map<int, Tex> g_tex; std::map<int, std::shared_ptr<Pipe>> g_pipes; int g_next_id = 1;
 std::vector<std::pair<uint64_t, Tex>> g_dead_tex; std::vector<std::pair<uint64_t, VkPipeline>> g_dead_pipes;
-int g_blank; float g_gpu_ms; std::string g_adapters; std::wstring g_capture;
+int g_blank; float g_gpu_ms; std::string g_adapters; std::wstring g_capture; int g_preview[2]; int g_small;
 bool g_reflex_ok, g_reflex; uint32_t g_reflex_us; VkSemaphore g_reflex_sem; uint64_t g_reflex_value, g_present_id;
 
 Frame &cur() { return g_frames[g_frame_no % FRAMES]; }
@@ -155,7 +156,7 @@ int make_tex(int w, int h, int fmt, bool target) {
     VkImageCreateInfo ci{VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
     ci.imageType = VK_IMAGE_TYPE_2D; ci.format = t.fmt; ci.extent = {(uint32_t)w, (uint32_t)h, 1};
     ci.mipLevels = ci.arrayLayers = 1; ci.samples = VK_SAMPLE_COUNT_1_BIT;
-    ci.usage = VK_IMAGE_USAGE_SAMPLED_BIT | (target ? VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT : VK_IMAGE_USAGE_TRANSFER_DST_BIT);
+    ci.usage = VK_IMAGE_USAGE_SAMPLED_BIT | (target ? VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT : VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT);
     if (!check(vkCreateImage(g_dev, &ci, nullptr, &t.img), "image")) return -1;
     VkMemoryRequirements rq;
     vkGetImageMemoryRequirements(g_dev, t.img, &rq);
@@ -180,9 +181,9 @@ Use use_of(VkImageLayout l) {
         case VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL:
             return {VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT, VK_ACCESS_2_SHADER_SAMPLED_READ_BIT};
         case VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL:
-            return {VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT};
+            return {VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT};
         case VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL:
-            return {VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_READ_BIT};
+            return {VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT, VK_ACCESS_2_TRANSFER_READ_BIT};
         default: return {VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT, 0};
     }
 }
@@ -555,7 +556,7 @@ int32_t bm_gpu_init(const uint8_t *adapter, size_t adapter_len, int32_t vsync, i
 
 void bm_gpu_shutdown(void) {
     if (!g_dev) return;
-    stop_pipes();
+    stop_pipes(); bm::stop_preview();
     vkDeviceWaitIdle(g_dev);
     collect(true);
     for (auto &t : g_tex) drop(t.second);
@@ -566,7 +567,7 @@ void bm_gpu_shutdown(void) {
     for (auto &f : g_frames) {
         vkDestroyCommandPool(g_dev, f.pool, nullptr); vkDestroyFence(g_dev, f.fence, nullptr);
         vkDestroySemaphore(g_dev, f.acquired, nullptr); vkDestroyDescriptorPool(g_dev, f.desc, nullptr);
-        vkDestroyQueryPool(g_dev, f.query, nullptr); drop(f.ubo);
+        vkDestroyQueryPool(g_dev, f.query, nullptr); drop(f.ubo); drop(f.small);
         for (auto &b : f.staging) drop(b);
         f = {};
     }
@@ -663,6 +664,12 @@ int32_t bm_frame_begin(int32_t *w, int32_t *h) {
         if (vkGetQueryPoolResults(g_dev, f.query, 0, 2, sizeof t, t, 8, VK_QUERY_RESULT_64_BIT) == VK_SUCCESS)
             g_gpu_ms = (float)((double)(t[1] - t[0]) * g_props.limits.timestampPeriod * 1e-6);
     }
+    if (f.small_w) { // the fence says the copy is done
+        if (g_swap_fmt == VK_FORMAT_R8G8B8A8_UNORM)
+            for (size_t i = 0; i < (size_t)f.small_w * f.small_h; i++) std::swap(f.small.map[i * 4], f.small.map[i * 4 + 2]);
+        bm::send_preview(f.small_w, f.small_h, f.small.map);
+        f.small_w = 0;
+    }
     collect(false);
     vkResetFences(g_dev, 1, &f.fence);
     vkResetCommandPool(g_dev, f.pool, 0);
@@ -746,6 +753,39 @@ int32_t bm_pass(int32_t target, int32_t pipe, const int32_t *tex, size_t tn, con
 
 int32_t bm_gpu_capture(const uint8_t *path, size_t len) { g_capture = bm::wide(bm::str(path, len)); return 0; }
 
+int32_t bm_gpu_preview(int32_t w, int32_t h) {
+    if (w < 16 || h < 16 || w > 1920 || h > 1920) return bm::fail("bad preview size");
+    g_preview[0] = w; g_preview[1] = h;
+    return 0;
+}
+
+// Shrinks the finished picture and copies it to memory. Read when this frame's turn comes again.
+static void small_copy(Frame &f, Tex &img) {
+    const int w = g_preview[0], h = g_preview[1];
+    g_preview[0] = 0;
+    auto it = g_tex.find(g_small);
+    if (it == g_tex.end() || it->second.w != w || it->second.h != h || it->second.fmt != g_swap_fmt) {
+        bm_tex_free(g_small);
+        g_small = make_tex(w, h, BM_FMT_SWAPCHAIN, false);
+        if (g_small <= 0) return;
+        it = g_tex.find(g_small);
+    }
+    const VkDeviceSize size = (VkDeviceSize)w * h * 4;
+    if (f.small.size != size) { drop(f.small); if (!make_buffer(f.small, size, VK_BUFFER_USAGE_TRANSFER_DST_BIT, true)) return; }
+    Tex &to = it->second;
+    barrier(img, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
+    barrier(to, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
+    VkImageBlit b{};
+    b.srcSubresource = b.dstSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+    b.srcOffsets[1] = {img.w, img.h, 1}; b.dstOffsets[1] = {w, h, 1};
+    vkCmdBlitImage(f.cmd, img.img, img.layout, to.img, to.layout, 1, &b, VK_FILTER_LINEAR);
+    barrier(to, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
+    VkBufferImageCopy c{};
+    c.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1}; c.imageExtent = {(uint32_t)w, (uint32_t)h, 1};
+    vkCmdCopyImageToBuffer(f.cmd, to.img, to.layout, f.small.buf, 1, &c);
+    f.small_w = w; f.small_h = h;
+}
+
 int32_t bm_frame_end(void) {
     if (!g_in_frame) return bm::fail("no frame is open");
     g_in_frame = false;
@@ -758,6 +798,7 @@ int32_t bm_frame_end(void) {
         c.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1}; c.imageExtent = {(uint32_t)img.w, (uint32_t)img.h, 1};
         vkCmdCopyImageToBuffer(f.cmd, img.img, img.layout, shot.buf, 1, &c);
     }
+    if (g_preview[0]) small_copy(f, img);
     barrier(img, VK_IMAGE_LAYOUT_PRESENT_SRC_KHR);
     vkCmdWriteTimestamp2(f.cmd, VK_PIPELINE_STAGE_2_BOTTOM_OF_PIPE_BIT, f.query, 1);
     vkEndCommandBuffer(f.cmd);
