@@ -518,7 +518,7 @@ const pages = {
         const name = mixName(now), same = p.name === mixName(p.tags) && !S.playlists.some(x => x.name === name);
         p.tags = now; if (same) p.name = S.playlist = name; again();
       }, 1)] :
-      el('p', {}, p.scenes.length ? `${p.scenes.length} scenes: ${p.scenes.map(sceneName).join(', ')}.` : `Plays every scene${p.without.length ? ` except ${p.without.map(sceneName).join(' and ')}` : ''}, new ones included.`),
+      el('p', {}, p.scenes.length ? `${p.scenes.length} scenes: ${p.scenes.map(sceneName).join(', ')}.` : p.without.length ? 'The default selection of scenes by the author.' : 'Plays every scene, new ones included.'),
       el('div', { className: 'row' }, button(p.scenes.length && !p.tags.length ? 'Edit its scenes' : 'Build a playlist', () => { draft = null; tab = 'Scenes'; draw(); }), button('Delete', () => { S.playlists = S.playlists.filter(x => x !== p); S.playlist = S.playlists[0].name; draft = null; again(); }, { disabled: S.playlists.length < 2, className: 'quiet' })),
       range('Time per scene', p, 'seconds', 5, 300, 1, null, v => v + ' s'), check('Shuffle', p, 'shuffle', 'Off plays the scenes in the order of the list.'), check('Change on the beat', p, 'on_beat', 'Waits up to four seconds for a beat.'),
       colorChoice(p), el('h2', {}, 'Transitions'), range('Length', S.transition, 'seconds', 0, 15, 0.1, null, v => (+v).toFixed(1) + ' s'),
