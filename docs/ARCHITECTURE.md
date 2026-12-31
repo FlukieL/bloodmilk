@@ -1,6 +1,6 @@
 # Architecture
 
-This is the Windows version. The Android and Mac versions are on the [`macos-linux`](https://github.com/FlukieL/bloodmilk/tree/macos-linux) branch, whose [building guide](https://github.com/FlukieL/bloodmilk/blob/macos-linux/docs/BUILDING.md) explains what differs.
+This is the Windows version. The Android, Mac and Linux versions are on the [`macos-linux`](https://github.com/FlukieL/bloodmilk/tree/macos-linux) branch, whose [building guide](https://github.com/FlukieL/bloodmilk/blob/macos-linux/docs/BUILDING.md) explains what differs.
 
 Blood decides everything. A thin C++ layer, with a plain C interface, does only what needs a Windows or Vulkan API.
 

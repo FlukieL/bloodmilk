@@ -223,7 +223,7 @@ try {
   await js(`tab = 'Scenes'; draw()`); await sleep(500);
   const bar = () => js(`(() => { const h = document.getElementById('here').getBoundingClientRect(), b = document.querySelector('#tabs [aria-selected=true]').getBoundingClientRect(); return Math.abs(h.top - b.top) + Math.abs(h.height - b.height); })()`);
   ok('the highlight sits on the open section', await bar() < 2, await bar());
-  const gaps = await js(`(async () => { [...document.querySelectorAll('#tabs button')].find(b => b.textContent === 'Audio').click(); const out = [], b = document.querySelector('#tabs [aria-selected=true]'); for (let i = 0; i < 40; i++) { await new Promise(requestAnimationFrame); out.push(Math.round(document.getElementById('here').getBoundingClientRect().top - b.getBoundingClientRect().top)); } return out; })()`);
+  const gaps = await js(`(async () => { [...document.querySelectorAll('#tabs button')].find(b => b.textContent === 'Audio').click(); const out = [], b = document.querySelector('#tabs [aria-selected=true]'); for (const end = performance.now() + 700; performance.now() < end;) { await new Promise(requestAnimationFrame); out.push(Math.round(document.getElementById('here').getBoundingClientRect().top - b.getBoundingClientRect().top)); } return out; })()`);
   ok('and slides to the next one', new Set(gaps).size > 5 && Math.abs(gaps[gaps.length - 1]) < 2 || await js('calm.matches'), gaps.slice(0, 12).join(' '));
 
   // Title bar, logo and updates.

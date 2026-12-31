@@ -38,9 +38,9 @@ try {
   await click('[aria-label="Full screen"]'); await sleep(900); check('full screen', await js('!!document.fullscreenElement')); await click('[aria-label="Leave full screen"]'); await sleep(600); check('and back', !await js('!!document.fullscreenElement'));
   await js(`$('motion').click()`); check('the motion stops', !await js('moving')); await js(`$('motion').click()`); await sleep(1200); check('and starts', await js(`moving && canvas.classList.contains('on')`));
   const says = () => js(`all('.hero [data-for], .hero .row').map(n => n.textContent).join(' / ')`); check('offers Windows on Windows', /Download for Windows.*Other versions/.test(await says()), await says());
-  for (const [name, agent, touch] of [['Android', 'Mozilla/5.0 (Linux; Android 15; Pixel 9) AppleWebKit/537.36 Chrome/140.0 Mobile Safari/537.36', 5], ['macOS', 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 Version/18.0 Safari/605.1.15', 0], ['Windows', 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Version/18.0 Mobile/15E148 Safari/604.1', 5]]) {
+  for (const [name, agent, touch] of [['Android', 'Mozilla/5.0 (Linux; Android 15; Pixel 9) AppleWebKit/537.36 Chrome/140.0 Mobile Safari/537.36', 5], ['macOS', 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 Version/18.0 Safari/605.1.15', 0], ['Linux', 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/140.0 Safari/537.36', 0], ['Windows', 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Version/18.0 Mobile/15E148 Safari/604.1', 5]]) {
     await cdp('Emulation.setUserAgentOverride', { userAgent: agent }); await cdp('Emulation.setTouchEmulationEnabled', { enabled: !!touch, maxTouchPoints: touch || 1 }); await cdp('Page.reload'); await sleep(1500);
-    const t = await says(); check(`offers ${name} to ${agent.match(/Android|Macintosh|iPhone/)[0]}`, t.includes(`Download for ${name}`) && t.includes('Other versions'), t);
+    const t = await says(); check(`offers ${name} to ${agent.match(/Android|Macintosh|X11|iPhone/)[0]}`, t.includes(`Download for ${name}`) && t.includes('Other versions'), t);
   }
   check('no errors on the page', !errors.length, errors.join('\n')); clearInterval(front);
 } catch (e) { check('the test ran', false, e.stack); }
