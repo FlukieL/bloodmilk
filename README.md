@@ -39,11 +39,11 @@ The files are not code-signed yet, so Windows SmartScreen may warn about them. G
 
 ### Android
 
-Open the `.apk` on the phone, and allow apps from that source when Android asks. Press and hold the picture to open the settings.
+Open the `.apk` on the phone, and allow apps from that source when Android asks. Tap the picture for the touch controls, which fade out by themselves. Press and hold it to open the settings.
 
 To keep up, it starts at a smaller size and at most 60 frames a second. You can change both under **Performance**.
 
-Android asks before Bloodmilk can hear other apps, and many music apps do not allow it. If the picture does not move, choose **Microphone** under **Audio**.
+It listens to the microphone. To show what other apps play instead, choose that under **Audio**. Android then asks to share the screen each time Bloodmilk starts, and many music apps do not allow it.
 
 ### Mac
 
