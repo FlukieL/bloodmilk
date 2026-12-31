@@ -1,6 +1,11 @@
-// Clock, paths, child processes and HTTPS on macOS and Linux.
+// Clock, paths, child processes and HTTPS on macOS, Linux and Android.
 #include "../internal.h"
+#ifdef __ANDROID__
+#include <SDL3/SDL_system.h>
+#include "../android/java.h"
+#else
 #include <curl/curl.h>
+#endif
 #include <fcntl.h>
 #include <spawn.h>
 #include <sys/stat.h>
@@ -54,6 +59,17 @@ struct Sha256 {
     }
 };
 
+#ifdef __ANDROID__
+// Android has no curl for apps, so Java does it. Files are never fetched, because this version does not update itself.
+int fetch(const std::string &url, const std::string &path, std::string &body, std::string &sha) {
+    if (!path.empty()) return 0;
+    const int status = bm::java_fetch(url, body);
+    Sha256 h;
+    h.add(body.data(), body.size());
+    sha = h.hex();
+    return status;
+}
+#else
 struct Transfer { std::string body; Sha256 sha; FILE *file = nullptr; };
 size_t receive(char *p, size_t, size_t n, void *to) {
     Transfer &t = *(Transfer *)to;
@@ -87,6 +103,7 @@ int fetch(const std::string &url, const std::string &path, std::string &body, st
     body = std::move(t.body); sha = t.sha.hex();
     return r == CURLE_OK && closed ? (int)status : 0;
 }
+#endif
 
 // Splits a command the way Windows does for our own ones: spaces, and "quotes".
 std::vector<std::string> words(const std::string &cmd) {
@@ -113,6 +130,9 @@ bool spawn(const std::vector<std::string> &args, int output, pid_t &pid) {
     return r == 0;
 }
 int open_with_system(const std::string &what) {
+#ifdef __ANDROID__
+    return bm::java_open(what) ? 0 : bm::fail("could not open it");
+#else
 #ifdef __APPLE__
     const char *tool = "/usr/bin/open";
 #else
@@ -122,6 +142,7 @@ int open_with_system(const std::string &what) {
     if (!spawn({tool, what}, -1, pid)) return bm::fail("could not open it");
     std::thread([pid] { int s; waitpid(pid, &s, 0); }).detach();
     return 0;
+#endif
 }
 } // namespace
 
@@ -133,6 +154,11 @@ void bm_local_time(int32_t *o, size_t cap) {
     const int32_t v[8] = {t.tm_year + 1900, t.tm_mon + 1, t.tm_mday, t.tm_hour, t.tm_min, t.tm_sec, (int32_t)(now.tv_usec / 1000), t.tm_wday};
     for (size_t i = 0; i < cap && i < 8; i++) o[i] = v[i];
 }
+#ifdef __ANDROID__
+// MainActivity unpacks the app's files here.
+int32_t bm_exe_dir(uint8_t *out, size_t cap) { return bm::give(std::string(SDL_GetAndroidInternalStoragePath()) + "/app", out, cap); }
+int32_t bm_appdata_dir(uint8_t *out, size_t cap) { return bm::give(SDL_GetAndroidInternalStoragePath(), out, cap); }
+#else
 int32_t bm_exe_dir(uint8_t *out, size_t cap) {
     char real[PATH_MAX] = {};
 #ifdef __APPLE__
@@ -158,11 +184,17 @@ int32_t bm_appdata_dir(uint8_t *out, size_t cap) {
     return bm::give(data && *data == '/' ? std::string(data) : std::string(home) + "/.local/share", out, cap);
 #endif
 }
+#endif
 int32_t bm_run(const uint8_t *cmd, size_t len, uint8_t *out, size_t cap, int32_t *out_len) {
     int fd[2]; pid_t pid;
     if (pipe(fd)) return bm::fail("could not start a helper program");
     fcntl(fd[0], F_SETFD, FD_CLOEXEC); fcntl(fd[1], F_SETFD, FD_CLOEXEC);
-    const bool ok = spawn(words(bm::str(cmd, len)), fd[1], pid);
+    std::vector<std::string> args = words(bm::str(cmd, len));
+#ifdef __ANDROID__
+    // Android only runs programs that were installed as a library.
+    if (!args.empty()) args[0] = bm::java_library_dir() + "/libglslang.so";
+#endif
+    const bool ok = spawn(args, fd[1], pid);
     close(fd[1]);
     if (!ok) { close(fd[0]); return bm::fail("could not start a helper program"); }
     size_t used = 0;
@@ -192,8 +224,10 @@ int32_t bm_open_web(const uint8_t *url, size_t len) {
     return open_with_system(u);
 }
 int32_t bm_fetch(int32_t id, const uint8_t *url, size_t un, const uint8_t *path, size_t pn) {
+#ifndef __ANDROID__
     static const CURLcode ready = curl_global_init(CURL_GLOBAL_DEFAULT);
     (void)ready;
+#endif
     const std::string u = bm::str(url, un), p = bm::str(path, pn);
     std::thread([id, u, p] {
         std::string body, sha;

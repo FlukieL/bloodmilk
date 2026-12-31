@@ -1,5 +1,6 @@
 // The picture window on macOS and Linux, through SDL. macOS allows windows on the
 // main thread only, so there is no second thread here: bm_host_poll does the work.
+// Android uses it too, with fingers in place of a mouse.
 #include "../internal.h"
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_vulkan.h>
@@ -11,9 +12,10 @@ std::mutex g_lock;
 std::deque<std::string> g_events;
 std::string g_error;
 SDL_Window *g_win;
-bool g_full, g_cursor_hidden;
+bool g_full, g_cursor_hidden, g_lost;
 SDL_Rect g_before; // where the window was before full screen
 Uint64 g_moved;
+struct { Uint64 since = 0; float x = 0, y = 0; } g_press; // a finger that may turn out to be holding still
 
 std::string key_name(SDL_Keycode k) {
     switch (k) {
@@ -51,6 +53,10 @@ void handle(const SDL_Event &e) {
         case SDL_EVENT_MOUSE_BUTTON_DOWN: if (e.button.button == SDL_BUTTON_LEFT && e.button.clicks == 2) bm::post_event('K', "DoubleClick"); break;
         case SDL_EVENT_MOUSE_BUTTON_UP: if (e.button.button == SDL_BUTTON_RIGHT) bm::post_event('K', "RightClick"); break;
         case SDL_EVENT_MOUSE_MOTION: show_cursor(); break;
+        case SDL_EVENT_FINGER_DOWN: g_press = {SDL_GetTicks(), e.tfinger.x, e.tfinger.y}; break;
+        case SDL_EVENT_FINGER_MOTION: if (SDL_fabsf(e.tfinger.x - g_press.x) + SDL_fabsf(e.tfinger.y - g_press.y) > 0.03f) g_press.since = 0; break;
+        case SDL_EVENT_FINGER_UP: case SDL_EVENT_FINGER_CANCELED: g_press.since = 0; break;
+        case SDL_EVENT_DID_ENTER_FOREGROUND: g_lost = true; break;
         case SDL_EVENT_DROP_FILE: if (e.drop.data) bm::post_event('D', e.drop.data); break;
     }
 }
@@ -63,7 +69,13 @@ void post_event(char kind, const std::string &body) {
     if (g_events.size() < 4096) g_events.push_back(kind + body);
 }
 void picture_started() {}
-void *main_sdl_window() { return g_win; }
+bool surface_lost() {
+#ifdef __ANDROID__
+    const bool was = g_lost; g_lost = false; return was;
+#else
+    return false;
+#endif
+}
 void *vulkan_loader() { return (void *)SDL_Vulkan_GetVkGetInstanceProcAddr(); }
 const char *const *surface_extensions(uint32_t *n) { return SDL_Vulkan_GetInstanceExtensions(n); }
 bool make_surface(void *instance, void *surface) {
@@ -87,6 +99,7 @@ int32_t bm_host_poll(uint8_t *out, size_t cap) {
         SDL_Event e;
         while (SDL_PollEvent(&e)) handle(e);
         bm::panel_pump();
+        if (g_press.since && SDL_GetTicks() - g_press.since > 600) { g_press.since = 0; bm::post_event('K', "RightClick"); }
         if (g_full && !g_cursor_hidden && SDL_GetTicks() - g_moved > 2500 && SDL_GetMouseFocus() == g_win) { g_cursor_hidden = true; SDL_HideCursor(); }
     }
     std::lock_guard<std::mutex> g(g_lock);
@@ -100,6 +113,9 @@ int32_t bm_host_poll(uint8_t *out, size_t cap) {
 }
 
 void bm_host_fullscreen(int32_t on, int32_t monitor) {
+#ifdef __ANDROID__
+    return; // always
+#endif
     if (on) {
         if (!g_full) { SDL_GetWindowPosition(g_win, &g_before.x, &g_before.y); SDL_GetWindowSize(g_win, &g_before.w, &g_before.h); }
         int n = 0;
@@ -149,6 +165,9 @@ int32_t bm_host_start(const uint8_t *title, size_t tn, const uint8_t *, size_t, 
     if (!SDL_Init(SDL_INIT_VIDEO)) return bm::fail(std::string("The window could not be created: ") + SDL_GetError());
     g_win = SDL_CreateWindow(name.c_str(), w, h, SDL_WINDOW_VULKAN | SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY);
     if (!g_win) return bm::fail(std::string("The window could not be created: ") + SDL_GetError());
+#ifdef __ANDROID__
+    SDL_SetWindowFullscreen(g_win, true);
+#endif
     show_cursor();
     bm_panel_start((name + " controls").c_str(), dir.c_str());
     return 0;

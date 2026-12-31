@@ -1,0 +1,7 @@
+namespace bloodmilk
+
+/// Where the Android app starts. There is no command line and no mouse.
+@export("bm_android_main")
+pub fn android_main() -> i32 {
+    provide { std.sys.Host, bloodmilk.native.Audio, bloodmilk.native.Gpu, bloodmilk.native.Host } { run(bloodmilk.app.Args { touch: true }) }.to_i32()
+}

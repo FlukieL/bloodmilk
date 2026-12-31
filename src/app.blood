@@ -20,6 +20,8 @@ pub struct Args {
     pub stage: str = ""
     pub demo: bool = false
     pub tour: str = ""
+    /// Fingers in place of a mouse and keys.
+    pub touch: bool = false
 }
 
 pub struct App {
@@ -775,12 +777,16 @@ pub fn App.key(mut a: App, k: str, again: bool) needs { std.sys.Fs, bloodmilk.na
 }
 
 /// Says how to find everything, at each start.
-pub fn App.welcome(mut a: App) {
+pub fn App.welcome(mut a: App, touch: bool) {
+    a.hud_left = 8.0
+    if touch {
+        a.hud = "Press and hold to open the settings"
+        return
+    }
     let key = ""
     for x in bloodmilk.keys.actions() { if x.id == "help" { key = bloodmilk.keys.key_for(a.set.keys, x) } }
     a.hud = "Right-click to open the settings"
     if !key.is_empty() { a.hud.push(", ${bloodmilk.keys.shown(key)} for all hotkeys") }
-    a.hud_left = 8.0
 }
 
 /// Does what src/keys.blood lists.

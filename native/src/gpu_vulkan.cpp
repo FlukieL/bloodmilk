@@ -280,6 +280,10 @@ int make_swapchain() {
     ci.imageExtent = g_extent; ci.imageArrayLayers = 1;
     ci.imageUsage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
     ci.preTransform = caps.currentTransform; ci.compositeAlpha = VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR;
+#ifdef __ANDROID__
+    if (caps.supportedTransforms & VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR) ci.preTransform = VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR; // Android turns the picture itself
+    if (!(caps.supportedCompositeAlpha & ci.compositeAlpha)) ci.compositeAlpha = VK_COMPOSITE_ALPHA_INHERIT_BIT_KHR;
+#endif
     ci.presentMode = mode; ci.clipped = VK_TRUE; ci.oldSwapchain = g_swap;
     VkSwapchainKHR next = 0;
     if (!check(vkCreateSwapchainKHR(g_dev, &ci, nullptr, &next), "swapchain")) return -1;
@@ -690,6 +694,19 @@ int32_t bm_frame_begin(int32_t *w, int32_t *h) {
     int ww = 0, wh = 0;
     window_size(ww, wh);
     if (ww < 1 || wh < 1) return 0;
+#ifndef _WIN32
+    static bool lost = false;
+    if (bm::surface_lost() || lost) {
+        lost = true;
+        vkDeviceWaitIdle(g_dev);
+        drop_swapchain();
+        if (g_swap) vkDestroySwapchainKHR(g_dev, g_swap, nullptr);
+        if (g_surface) vkDestroySurfaceKHR(g_inst, g_surface, nullptr);
+        g_swap = 0; g_surface = 0;
+        if (!bm::make_surface(g_inst, &g_surface)) return 0; // not there yet, so try again next frame
+        lost = false; g_swap_dirty = true;
+    }
+#endif
     if (!g_swap || (uint32_t)ww != g_extent.width || (uint32_t)wh != g_extent.height) g_swap_dirty = true;
     for (int tries = 0;; tries++) {
         if (g_swap_dirty) { int s = make_swapchain(); if (s <= 0) return s; }
