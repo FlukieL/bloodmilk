@@ -47,6 +47,17 @@ vec4 roadside(vec2 q, float k, float id) { // palms, lamps and boards. q is in r
     }
     return vec4(0.0);
 }
+// The other cars between two distances, far to near. All go at one speed, so none drives through another, and each
+// stays until it has left the picture. One in the middle lane moves aside in time to let us past.
+vec3 traffic(vec3 c, vec2 p, float gone, float from, float to) {
+    float many = floor(param(2) + 0.5), slot = 66.0 / max(many, 1.0);
+    for (int i = 4; i >= 0; i--) {
+        float f = float(i), way = (f + 1.0 - fract(gone / slot)) * slot, id = floor(gone / slot) + f; if (f >= many || way < max(from, 0.15) || way >= to) continue;
+        float lane = floor(hash(id * 1.3 + 9.0) * 3.0) - 1.0, side = lane == 0.0 ? (hash(id + 4.0) < 0.5 ? -1.0 : 1.0) : lane; lane = mix(lane * 0.94, side * 1.05, 1.0 - smoothstep(6.0, 17.0, way));
+        vec4 s = car(vec2((p.x - middle(way)) * way - lane, (p.y - HOR) * way + CAM) * 1.25, pal(0.15 + hash(id + 2.0)) * 0.9 + 0.04, 0.2); c = mix(c, s.rgb, s.a * (1.0 - smoothstep(48.0, 65.0, way)));
+    }
+    return c;
+}
 vec4 comp(vec2 uv) {
     float R = 90.0; vec2 q = floor(centre(uv) * R), p = (q + 0.5) / R; float pace = 7.0 + 22.0 * param(0), gone = TIME * pace;
     vec3 c;
@@ -71,16 +82,14 @@ vec4 comp(vec2 uv) {
     }
     // What stands beside the road, far to near.
     float slot = 4.5; for (int i = 14; i >= 0; i--) {
-        float n = float(i) + 1.0 - fract(gone / slot), z = n * slot, id = floor(gone / slot) + float(i), far = smoothstep(72.0, 50.0, z); if (z < 1.2 || hash(id) < 0.06) continue;
+        float n = float(i) + 1.0 - fract(gone / slot), z = n * slot, id = floor(gone / slot) + float(i), far = smoothstep(72.0, 50.0, z); if (z < 0.25 || hash(id) < 0.06) continue;
         for (int j = 0; j < 2; j++) { float side = float(j) * 2.0 - 1.0, k = hash(id * 1.7 + float(j) * 5.0); vec2 o = vec2((p.x - middle(z)) * z - side * (k > 0.55 && k < 0.80 ? 3.1 : 2.1 + 1.6 * hash(id + 3.0)), (p.y - HOR) * z + CAM); if (abs(o.x) > 1.3) continue; if (k < 0.55 || k > 0.80) o.x *= side; vec4 s = roadside(o, k, id); c = mix(c, s.rgb, s.a * far); }
     }
-    for (int i = 5; i >= 1; i--) { // other cars
-        if (float(i) > param(2) + 0.5) continue; float f = float(i), way = mod(hash(f + 2.0) * 60.0 - TIME * pace * (0.22 + 0.05 * f), 60.0) + 2.4, id = floor((hash(f + 2.0) * 60.0 - TIME * pace * (0.22 + 0.05 * f)) / 60.0), lane = (floor(hash(id + f * 9.0) * 3.0) - 1.0) * 0.94;
-        if (way < 5.0) lane = mix(lane, lane == 0.0 ? 0.94 : lane, 1.0); vec2 o = vec2((p.x - middle(way)) * way - lane, (p.y - HOR) * way + CAM); vec4 s = car(o * 1.25, pal(0.15 + f * 0.21) * 0.9 + 0.04, 0.2); c = mix(c, s.rgb, s.a * smoothstep(60.0, 45.0, way));
-    }
-    float steer = bend(), z = 0.92, jolt = floor(BASS * 2.0 + 0.5 * step(0.5, fract(TIME * 9.0))) / R; vec2 o = vec2((p.x + 0.14 * steer) * z, (p.y - HOR - jolt) * z + CAM); o.x += steer * 0.10 * max(o.y, 0.0);
+    c = traffic(c, p, TIME * pace * 0.22, 0.92, 99.0);
+    float steer = bend(), z = 0.92, jolt = floor(BASS * 2.0 + 0.5 * step(0.5, fract(TIME * 9.0))) / R; vec2 o = vec2((p.x + clamp(0.14 * steer, -0.17, 0.17)) * z, (p.y - HOR - jolt) * z + CAM); o.x += steer * 0.10 * max(o.y, 0.0);
     vec4 me = car(o * 1.18, mix(pal(0.03), vec3(1.0), 0.06) * 1.15, BEAT); c = mix(c, me.rgb, me.a);
     vec2 puff = vec2(abs(o.x) - 0.52, o.y - 0.03); if (length(puff * vec2(1.0, 1.4)) < 0.13 && abs(steer) > 1.5 * param(1)) c = mix(c, vec3(0.6), step(0.55 + 2.5 * length(puff), hash(q + floor(TIME * 20.0)))); // smoke from the tyres
+    c = traffic(c, p, TIME * pace * 0.22, 0.0, 0.92); // those beside and behind us are nearer
     ivec2 iq = ivec2(q), corner = ivec2(-int(ASPECT * R) + 9, 77); vec3 ink = mix(pal(0.4), vec3(1.0), 0.6);
     c = mix(c, ink, number((iq - corner) / 2 - ivec2(lessThan(iq - corner, ivec2(0))), int(120.0 + 160.0 * param(0) + 24.0 * u_slow.x + 6.0 * sin(TIME)), 3));
     float gauge = float(iq.x - corner.x) / 60.0; if (iq.y >= corner.y - 6 && iq.y < corner.y - 2 && gauge >= 0.0 && gauge < 1.0 && (iq.x - corner.x) % 4 < 3) c = gauge < 0.15 + 0.85 * u_slow.w ? pal(gauge * 0.5) * 1.2 : c * 0.35;
