@@ -66,7 +66,7 @@ const body = Object.entries(PAGES).map(([t, make]) => `<div class="page" id="${s
 if (Object.keys(sections).length) stop(`README.md has sections the site does not show: ${Object.keys(sections).join(', ')}. Give them a page in site/build.mjs`);
 
 const brand = part(page, '<button id="brand"', '<div class="now">'), prev = part(page, '<button data-cmd="prev"', '<button id="auto"').trim(), auto = part(page, '<button id="auto"', '<button data-cmd="next"').trim().replace(' class="main"', ''), next = part(page, '<button data-cmd="next"', '</div>').trim();
-const about1 = `A free music visualiser for Windows in the spirit of Milkdrop, with ${scenes.length} scenes, playlists, colour schemes, text, overlays and events. Early test versions for Android and Mac.`;
+const about1 = `A free music visualiser for Windows in the spirit of Milkdrop, with ${scenes.length} scenes, playlists, colour schemes, text, overlays and events. Early test versions for Android, Mac and Linux.`;
 const head = (title, extra = '') => `<!doctype html>
 <html lang="en-GB">
 <head>

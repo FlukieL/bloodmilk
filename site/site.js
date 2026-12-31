@@ -9,7 +9,8 @@ const kept = { get(k) { try { return localStorage.getItem(k); } catch { return n
 const agent = navigator.userAgent, SYSTEM = {
   Android: { name: 'Android', get: 'Download for Android', needs: 'An early test version, for Android 13 or later on a 64-bit phone with Vulkan 1.3.' },
   Mac: { name: 'macOS', get: 'Download for macOS', needs: 'An early test version, for Apple silicon and macOS 15 or later.' },
-}[/Android/.test(agent) ? 'Android' : /Macintosh/.test(agent) && navigator.maxTouchPoints < 2 ? 'Mac' : '']; // an iPad says it is a Mac, but has a touch screen
+  Linux: { name: 'Linux', get: 'Download for Linux', needs: 'An early test version, for 64-bit Intel or AMD, Ubuntu 24.04 or as new, with Vulkan 1.3.' },
+}[/Android/.test(agent) ? 'Android' : /Linux x86_64/.test(agent) ? 'Linux' : /Macintosh/.test(agent) && navigator.maxTouchPoints < 2 ? 'Mac' : '']; // an iPad says it is a Mac, but has a touch screen
 if (SYSTEM) for (const n of all('[data-for]')) n.textContent = SYSTEM[n.dataset.for];
 
 // ---- Pages ----

@@ -1,6 +1,6 @@
 # Bloodmilk
 
-A music visualiser for Windows in the spirit of Milkdrop. It listens to whatever your PC is playing and draws it with Vulkan. Written in [Blood](https://blood-lang.org/). There are early test versions for Android and Mac.
+A music visualiser for Windows in the spirit of Milkdrop. It listens to whatever your PC is playing and draws it with Vulkan. Written in [Blood](https://blood-lang.org/). There are early test versions for Android, Mac and Linux.
 
 **[Download](https://github.com/FlukieL/bloodmilk/releases)** · **[Website](https://bloodmilk.lukeharper.co.uk)** · **[Make a scene](docs/SCENES.md)**
 
@@ -31,6 +31,7 @@ Every file is on the [releases page](https://github.com/FlukieL/bloodmilk/releas
 | `Bloodmilk-…-portable.zip` | Windows | Unzip anywhere you can write. Settings stay in its `data` folder. |
 | `Bloodmilk-…-android.apk` | Android, early test | Android 13 or later, 64-bit, with Vulkan 1.3. |
 | `Bloodmilk-…-macos-arm64.zip` | Mac, early test | Apple silicon, macOS 15 or later. |
+| `Bloodmilk-…-linux-x64.tar.gz` | Linux, early test | 64-bit Intel or AMD, Ubuntu 24.04 or as new, with Vulkan 1.3. |
 
 ### Windows warning
 
@@ -40,15 +41,21 @@ The files are not code-signed yet, so Windows SmartScreen may warn about them. G
 
 Open the `.apk` on the phone, and allow apps from that source when Android asks. Press and hold the picture to open the settings.
 
+To keep up, it starts at a smaller size and at most 60 frames a second. You can change both under **Performance**.
+
 Android asks before Bloodmilk can hear other apps, and many music apps do not allow it. If the picture does not move, choose **Microphone** under **Audio**.
 
 ### Mac
 
 This version has not been tried on a real Mac yet, and nobody has confirmed that it hears what the Mac plays. It has no paid Apple signature, so macOS blocks it the first time. Try to open it, then go to **System Settings**, **Privacy & Security**, and choose **Open Anyway**. Right-click the picture to open the settings.
 
+### Linux
+
+This version has not been tried with a real graphics card yet. It needs PulseAudio or PipeWire, and WebKit for the settings window. On Ubuntu, install that with `sudo apt install libwebkit2gtk-4.1-0`. Unpack the file anywhere you can write and run `Bloodmilk` in its folder. Right-click the picture to open the settings.
+
 ### Not in the test versions
 
-On Android and Mac, web pages on top of the visuals do not work yet. These versions tell you about a new release but do not install it: download it here again.
+On Android, Mac and Linux, web pages on top of the visuals do not work yet. These versions tell you about a new release but do not install it: download it here again.
 
 ### Updates
 
@@ -134,7 +141,7 @@ You need Windows, PowerShell 7 and Visual Studio 2019 or 2022 Build Tools with t
 
 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) explains the code. [CLAUDE.md](CLAUDE.md) has the short rules for AI coding tools.
 
-The Android and Mac versions are built from the [`macos-linux`](https://github.com/FlukieL/bloodmilk/tree/macos-linux) branch, which has a native layer for each. [Its building guide](https://github.com/FlukieL/bloodmilk/blob/macos-linux/docs/BUILDING.md) covers those two, and Linux.
+The Android, Mac and Linux versions are built from the [`macos-linux`](https://github.com/FlukieL/bloodmilk/tree/macos-linux) branch, which has a native layer for each. [Its building guide](https://github.com/FlukieL/bloodmilk/blob/macos-linux/docs/BUILDING.md) covers all three.
 
 ## Licence
 
