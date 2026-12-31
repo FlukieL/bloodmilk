@@ -1,6 +1,6 @@
 # Bloodmilk
 
-A music visualizer for Windows in the spirit of Milkdrop. It listens to whatever your PC is playing and draws it with Vulkan. Written in [Blood](https://blood-lang.org/).
+A music visualiser for Windows in the spirit of Milkdrop. It listens to whatever your PC is playing and draws it with Vulkan. Written in [Blood](https://blood-lang.org/).
 
 **[Download](https://github.com/FlukieL/bloodmilk/releases)** · **[Website](https://bloodmilk.lukeharper.co.uk)** · **[Make a scene](docs/SCENES.md)**
 

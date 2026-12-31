@@ -1,4 +1,4 @@
-// name: Pixel Equalizer
+// name: Pixel Equaliser
 // author: Bloodmilk
 // tags: energetic, playful, retro
 // param: Columns 0.4

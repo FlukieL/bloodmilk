@@ -29,7 +29,7 @@ settings.json <-> config.blood <-> app.blood -> gfx.blood -> gpu_vulkan.cpp -> w
 | `src/native.blood` | Blood's declarations of the C interface. |
 | `native/include/*.h` | The C interface, with comments. `native/src` implements it. |
 | `assets/ui` | The control panel: plain HTML, CSS and JavaScript. |
-| `site` | The website, bloodmilk.lukeharper.co.uk. `node site/build.mjs` makes it in `build/site` from the README, the scenes and the panel's own style and code. A push to `main` publishes it. |
+| `site` | The website, bloodmilk.lukeharper.co.uk. `node site/build.mjs` makes it in `build/site` from the README, the scenes and the panel's own style and code. `live.js` runs the scenes in the page with WebGL 2 and made-up music levels, over a picture of each for browsers that cannot. A push to `main` publishes it. |
 | `assets/shaders` | Engine shaders, and `common.glsl`, which every scene gets. |
 | `tests/app-test.mjs` | Drives the real app through its control panel. |
 

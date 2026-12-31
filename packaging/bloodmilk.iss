@@ -26,6 +26,12 @@ WizardStyle=modern
 CloseApplications=force
 RestartApplications=no
 
+[Messages]
+; Inno Setup's own texts are American.
+WizardLicense=Licence Agreement
+LicenseLabel3=Please read the following Licence Agreement. You must accept the terms of this agreement before continuing with the installation.
+UninstallUnsupportedVer=The uninstall log file "%1" is in a format not recognised by this version of the uninstaller. Cannot uninstall
+
 [Tasks]
 Name: desktopicon; Description: "Create a desktop shortcut"; Flags: unchecked
 

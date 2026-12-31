@@ -594,7 +594,7 @@ function receive(m) {
 }
 for (const b of document.querySelectorAll('[data-cmd]')) b.onclick = () => { send(b.dataset.cmd); fly(b, b.dataset.cmd === 'next' ? 1 : -1); };
 for (const b of document.querySelectorAll('[data-window]')) b.onclick = () => send('window', { id: b.dataset.window });
-const sized = () => { /* the outer size is late here */ const k = S ? S.ui.size : 1, big = innerWidth * k >= screen.availWidth - 2 && innerHeight * k >= screen.availHeight - 3; document.body.classList.toggle('big', big); $('maximize').setAttribute('aria-label', big ? 'Restore' : 'Maximize'); if (tabs) moveHere(); };
+const sized = () => { /* the outer size is late here */ const k = S ? S.ui.size : 1, big = innerWidth * k >= screen.availWidth - 2 && innerHeight * k >= screen.availHeight - 3; document.body.classList.toggle('big', big); $('maximize').setAttribute('aria-label', big ? 'Restore' : 'Maximise'); if (tabs) moveHere(); };
 let settle; addEventListener('resize', () => { sized(); clearTimeout(settle); settle = setTimeout(sized, 250); }); sized();
 $('brand').onclick = pour;
 $('auto').onclick = () => { if (!S) return; S.auto = !S.auto; showAuto(); changed(); };

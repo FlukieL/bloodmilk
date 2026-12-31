@@ -1,6 +1,6 @@
 # Bloodmilk: notes for AI coding tools
 
-A Windows music visualizer in Blood, with a small C++ layer. Read [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the map and [docs/SCENES.md](docs/SCENES.md) before writing shaders.
+A Windows music visualiser in Blood, with a small C++ layer. Read [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the map and [docs/SCENES.md](docs/SCENES.md) before writing shaders.
 
 ## Commands (PowerShell 7)
 
@@ -16,6 +16,7 @@ Blood is new and its compiler is pinned at 0.0.28. Do not guess syntax or librar
 
 ## Rules
 
+- Everything people read is in British English: the app, its installer, the website, scene names, documents and commit messages. Ids, setting names and file names stay as they are.
 - Do as much as possible in Blood. Native code only wraps an API and makes no decisions.
 - A new native function needs three edits: `native/include/bm_native.h` (or `bm_audio.h`), `native/src`, and `src/native.blood`.
 - The uniform block is written twice, in `assets/shaders/common.glsl` and by offset in `src/gfx.blood`. Change both.
@@ -28,4 +29,6 @@ Blood is new and its compiler is pinned at 0.0.28. Do not guess syntax or librar
 - Panel text from files goes in as text, never as HTML.
 - Panel pages are flat lists: `boxes()` starts a box at each `h2`. Colours come from the variables in `style.css`, which `paint()` in `panel.js` sets for light, dark and matched windows, so never write a fixed colour for text or backgrounds.
 - The website is made from README.md, `assets/scenes`, `src/theme.blood`, `style.css` and parts of `panel.js`. After changing those, run `node site/build.mjs`: it stops and says so when something it needs has moved. A new scene also needs a 1280 by 720 picture in `site/pictures`.
+- The website runs the scene and transition files themselves, through `site/live.js` with WebGL 2. Its GLSL never turns whole numbers into floats by itself, so write `2.0 * x`, not `2 * x`. A scene the browser cannot compile shows its picture instead.
+- `site/live.js` follows the passes and uniform offsets in `src/gfx.blood`. Change both.
 - Never use an update download whose SHA-256 has not been checked.

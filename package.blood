@@ -4,7 +4,7 @@ Package {
     entry: "bloodmilk.main"
     toolchain: "0.0.28"
     src: "src"
-    windows: Windows { icon: "packaging/bloodmilk.ico", product: "Bloodmilk", description: "Bloodmilk music visualizer", company: "Bloodmilk", copyright: "Bloodmilk contributors" }
+    windows: Windows { icon: "packaging/bloodmilk.ico", product: "Bloodmilk", description: "Bloodmilk music visualiser", company: "Bloodmilk", copyright: "Bloodmilk contributors" }
     ffi: Ffi {
         symbols: ["bm_*"]
         windows: Link {

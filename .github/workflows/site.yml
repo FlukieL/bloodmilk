@@ -3,7 +3,7 @@ name: Website
 on:
   push:
     branches: [main]
-    paths: [README.md, 'site/**', 'assets/ui/**', 'assets/scenes/**', src/theme.blood, docs/settings.jpg, .github/workflows/site.yml]
+    paths: [README.md, 'site/**', 'assets/ui/**', 'assets/scenes/**', 'assets/transitions/**', 'assets/shaders/**', src/theme.blood, docs/settings.jpg, .github/workflows/site.yml]
   workflow_dispatch:
 permissions:
   contents: read

@@ -50,8 +50,8 @@ const stage = `<div class="stage" title="Double-click for full screen"><img src=
 const tags = [...new Set(scenes.flatMap(s => s.tags))].sort();
 const get = `<a class="button main" href="${GET}">Download for Windows</a>`;
 const PAGES = {
-  Home: () => `<section class="box wide hero">${stage}<div class="lead"><h1>A music visualizer for Windows</h1>${html(about.replace(/^A music visualizer for Windows in the spirit of Milkdrop\. /, 'In the spirit of Milkdrop. '))}<div class="row">${get}<a class="button" href="#scenes">See the scenes</a></div><p class="fine">Free and open source. Windows 10 or later, with a Vulkan 1.3 graphics card.</p></div></section>` + box('What it does', html(take('What it does'))) + `<section class="box"><h2>The settings window</h2><img class="shot" src="settings.jpg" width="1400" height="860" loading="lazy" alt="Bloodmilk's settings window, with the list of scenes, sliders and a playlist"><p>This site is dressed as it. The buttons at the top change the picture, and the logo likes to be clicked.</p></section>`,
-  Scenes: () => `<div class="split"><section class="box library"><h2>Scenes (${scenes.length})</h2><input type="text" id="find" placeholder="Find a scene" aria-label="Find a scene" autocomplete="off"><div class="tags" id="tags">${tags.map(t => `<button type="button" data-tag="${t}" aria-pressed="false">${cap(t)} <small>${scenes.filter(s => s.tags.includes(t)).length}</small></button>`).join('')}</div><div class="list" id="library">${scenes.map(s => `<div class="item"><button type="button" class="play" data-scene="${s.id}" data-name="${esc(s.name)}" data-tags="${s.tags.join(' ')}"><span class="thumb"><img src="thumbs/${s.id}.jpg" width="72" height="40" loading="lazy" alt=""></span><span>${esc(s.name)}<span class="has">${s.tags.map(t => `<i>${cap(t)}</i>`).join('')}</span></span></button></div>`).join('')}</div><p id="none" hidden>No scene matches that.</p></section><div class="side"><section class="box"><h2 class="on-screen">${esc(START.name)}</h2>${stage}<p>In Bloodmilk it moves with your music.</p></section>${box('Make your own', html('Each scene is one text file. Save it and the picture changes at once. [How to write a scene](docs/SCENES.md) explains everything, and a scene can be shared by sending its file.'))}</div></div>`,
+  Home: () => `<section class="box wide hero">${stage}<div class="lead"><h1>A music visualiser for Windows</h1>${html(about.replace(/^A music visualiser for Windows in the spirit of Milkdrop\. /, 'In the spirit of Milkdrop. '))}<div class="row">${get}<a class="button" href="#scenes">See the scenes</a></div><p class="fine">Free and open source. Windows 10 or later, with a Vulkan 1.3 graphics card.</p></div></section>` + box('What it does', html(take('What it does'))) + `<section class="box"><h2>The settings window</h2><img class="shot" src="settings.jpg" width="1400" height="860" loading="lazy" alt="Bloodmilk's settings window, with the list of scenes, sliders and a playlist"><p>This site is dressed as it. The buttons at the top change the picture, and the logo likes to be clicked.</p></section>`,
+  Scenes: () => `<div class="split"><section class="box library"><h2>Scenes (${scenes.length})</h2><input type="text" id="find" placeholder="Find a scene" aria-label="Find a scene" autocomplete="off"><div class="tags" id="tags">${tags.map(t => `<button type="button" data-tag="${t}" aria-pressed="false">${cap(t)} <small>${scenes.filter(s => s.tags.includes(t)).length}</small></button>`).join('')}</div><div class="list" id="library">${scenes.map(s => `<div class="item"><button type="button" class="play" data-scene="${s.id}" data-name="${esc(s.name)}" data-tags="${s.tags.join(' ')}"><span class="thumb"><img src="thumbs/${s.id}.jpg" width="72" height="40" loading="lazy" alt=""></span><span>${esc(s.name)}<span class="has">${s.tags.map(t => `<i>${cap(t)}</i>`).join('')}</span></span></button></div>`).join('')}</div><p id="none" hidden>No scene matches that.</p></section><div class="side"><section class="box"><h2 class="on-screen">${esc(START.name)}</h2>${stage}<p id="how">In Bloodmilk it moves with your music.</p></section>${box('Make your own', html('Each scene is one text file. Save it and the picture changes at once. [How to write a scene](docs/SCENES.md) explains everything, and a scene can be shared by sending its file.'))}</div></div>`,
   Colours: () => box('Colours of this site', `<div class="field"><label for="mode">Mode</label><select id="mode"><option value="system">Follow my system</option><option value="dark">Dark</option><option value="light">Light</option></select></div><p>In Bloodmilk the settings window can do this too, and it can take its colours from the visuals.</p>`) + `<section class="box wide"><h2>Colour schemes</h2><p>Every scene can use any of these, and you can make your own. Pick one to dress this site in it.</p><div class="themes">${schemes.map((s, i) => `<button type="button" data-scheme="${i}" aria-pressed="${!i}"><img src="pictures/scheme-${slug(s.name)}.jpg" width="480" height="270" loading="lazy" alt="Knot Dance in the ${s.name} colours"><span class="swatch"></span>${s.name}</button>`).join('')}</div></section>`,
   Download: () => boxes('Download').replace('</table>', `</table><div class="row">${get}</div>`),
   Use: () => boxes('Use'),
@@ -64,21 +64,22 @@ const body = Object.entries(PAGES).map(([t, make]) => `<div class="page" id="${s
 if (Object.keys(sections).length) stop(`README.md has sections the site does not show: ${Object.keys(sections).join(', ')}. Give them a page in site/build.mjs`);
 
 const brand = part(page, '<button id="brand"', '<div class="now">'), prev = part(page, '<button data-cmd="prev"', '<button id="auto"').trim(), auto = part(page, '<button id="auto"', '<button data-cmd="next"').trim().replace(' class="main"', ''), next = part(page, '<button data-cmd="next"', '</div>').trim();
-const about1 = `A free music visualizer for Windows in the spirit of Milkdrop, with ${scenes.length} scenes, playlists, colour schemes, text, overlays and events.`;
+const about1 = `A free music visualiser for Windows in the spirit of Milkdrop, with ${scenes.length} scenes, playlists, colour schemes, text, overlays and events.`;
 const head = (title, extra = '') => `<!doctype html>
 <html lang="en-GB">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'">
 <title>${title}</title>
 <link rel="icon" href="/icon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="/style.css">
 ${extra}</head>`;
-const site = head('Bloodmilk, a music visualizer for Windows', `<meta name="description" content="${about1}">
+const site = head('Bloodmilk, a music visualiser for Windows', `<meta name="description" content="${about1}">
 <link rel="canonical" href="${HOME}">
 <meta property="og:type" content="website"><meta property="og:title" content="Bloodmilk"><meta property="og:description" content="${about1}"><meta property="og:url" content="${HOME}"><meta property="og:image" content="${HOME}pictures/${START.id}.jpg"><meta name="twitter:card" content="summary_large_image">
 <meta name="theme-color" content="#20131a">
+<script src="/live.js" defer></script>
 <script src="/site.js" defer></script>
 `) + `
 <body>
@@ -92,7 +93,7 @@ const site = head('Bloodmilk, a music visualizer for Windows', `<meta name="desc
 <main id="page">
 ${body}
 </main>
-<footer><span id="stats">${scenes.length} scenes, ${schemes.length} colour schemes</span><span><a href="${REPO}">GitHub</a></span></footer>
+<footer><span id="stats">${scenes.length} scenes, ${schemes.length} colour schemes</span><span><button type="button" id="motion" class="quiet" hidden>Stop the motion</button> <a href="${REPO}">GitHub</a></span></footer>
 <canvas id="pour" aria-hidden="true"></canvas>
 <div id="moo" role="status"></div>
 </body>
@@ -107,6 +108,15 @@ writeFileSync(join(out, '404.html'), head('Not found, Bloodmilk') + `\n<body cla
 // The app's bar is made of buttons; here they are links, so they work in a new tab and without scripts.
 writeFileSync(join(out, 'style.css'), read('assets/ui/style.css').replaceAll('nav button', 'nav a').replaceAll('[aria-selected=true]', '[aria-current=page]') + read('site/site.css'));
 writeFileSync(join(out, 'site.js'), [`const SCHEMES = ${JSON.stringify(schemes)};`, part(panel, 'function el(', '\n}\n') + '\n}', read('site/site.js'), part(panel, '// ---- Click the logo ----', 'function draw()'), part(panel, 'const OWN = {', 'const system ='), part(panel, 'let going = null;', 'let toastTimer;'), 'begin();'].join('\n'));
+// The scenes run in the page too. A browser's GLSL is close to the app's: only the top of common.glsl differs.
+const swap = (text, pairs) => pairs.reduce((t, [a, b]) => t.includes(a) ? t.replace(a, b) : stop(`"${a}" is not in common.glsl any more; change site/build.mjs`), text);
+const engine = {
+  common: swap(read('assets/shaders/common.glsl'), [['#version 460', '#version 300 es\nprecision highp float; precision highp int; precision highp sampler2D;'], ['layout(set = 0, binding = 0, std140)', 'layout(std140)'], ['layout(set = 0, binding = 1) uniform sampler2D u_tex[8]', 'uniform sampler2D u_tex[3]'], ['layout(location = 0) in', 'in']]),
+  ...Object.fromEntries(['blur', 'grade', 'blit'].map(f => [f, read(`assets/shaders/${f}.frag`)])),
+  transitions: readdirSync(join(root, 'assets/transitions')).filter(f => f.endsWith('.glsl')).map(f => read('assets/transitions/' + f)),
+};
+mkdirSync(join(out, 'scenes')); for (const s of scenes) writeFileSync(join(out, `scenes/${s.id}.glsl`), read(`assets/scenes/${s.id}.glsl`));
+writeFileSync(join(out, 'live.js'), `const ENGINE = ${JSON.stringify(engine)};\n` + read('site/live.js'));
 const g = part(page, '<defs>', '</svg>'), drop = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">${g.trim()}</svg>`;
 writeFileSync(join(out, 'icon.svg'), drop);
 console.log(`built ${out}: ${scenes.length} scenes, ${Object.keys(PAGES).length} pages`);
