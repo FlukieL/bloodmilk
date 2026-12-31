@@ -69,6 +69,7 @@ const char *const *surface_extensions(uint32_t *count);
 bool make_surface(void *instance, void *surface); // VkInstance, VkSurfaceKHR *
 void window_size(int *w, int *h);          // in pixels, 0 while minimised
 bool surface_lost();                       // true once after Android has replaced the window
+bool picture_full();                       // whether the picture fills the screen
 void panel_pump();                         // lets the control panel work, once a frame
 #endif
 } // namespace bm

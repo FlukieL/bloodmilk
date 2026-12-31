@@ -84,7 +84,7 @@ function fontPicker(t, i) {
   const face = (node, f) => { node.style.fontFamily = `"${f.replace(/["\\\\]/g, '')}", "Segoe UI"`; return node; };
   const missing = !full.fonts.includes(t.font);
   const show = face(el('button', { type: 'button', className: 'font-now', 'aria-expanded': fontOpen === i, onclick: () => { fontOpen = fontOpen === i ? -1 : i; fontFind = ''; draw(); if (fontOpen === i) $('font-find').focus(); } }, t.font), t.font);
-  const kids = [field('Font', show, missing ? 'This font is not installed, so Windows picks another.' : null)];
+  const kids = [field('Font', show, missing ? 'This font is not installed, so another one is used.' : null)];
   if (fontOpen !== i) return kids;
   const choose = f => { t.font = f; fontOpen = -1; again(); };
   const row = f => face(el('button', { type: 'button', className: f === t.font ? 'on' : '', 'data-font': f, onclick: () => choose(f) }, f, el('small', {}, (t.text || 'Your text').split('\n')[0].slice(0, 40))), f);
@@ -100,7 +100,7 @@ function fontPicker(t, i) {
   const find = el('input', { type: 'text', id: 'font-find', placeholder: 'Find a font', 'aria-label': 'Find a font', value: fontFind, spellcheck: false, oninput: e => { fontFind = e.target.value; fill(); },
     onkeydown: e => { const first = list.querySelector('[data-font]'); if (e.key === 'ArrowDown' && first) { e.preventDefault(); first.focus(); } if (e.key === 'Enter' && first) choose(first.dataset.font); if (e.key === 'Escape') { fontOpen = -1; draw(); } } });
   fill();
-  return [...kids, el('div', { className: 'font-box' }, find, list, el('small', {}, 'Fonts you install in Windows show up here after "Look for new fonts".'), button('Look for new fonts', () => send('refresh'), { className: 'quiet' }))];
+  return [...kids, el('div', { className: 'font-box' }, find, list, el('small', {}, 'Fonts you install show up here after "Look for new fonts".'), button('Look for new fonts', () => send('refresh'), { className: 'quiet' }))];
 }
 
 // ---- Colours of the playing playlist ----
@@ -344,7 +344,7 @@ const pages = {
   },
   UI() {
     const U = S.ui, look = () => { paint(); draw(); };
-    return [el('h2', {}, 'Colours of this window'), pick('Mode', U, 'mode', [['system', 'Follow Windows'], ['dark', 'Dark'], ['light', 'Light']], null, look),
+    return [el('h2', {}, 'Colours of this window'), pick('Mode', U, 'mode', [['system', 'Follow the system'], ['dark', 'Dark'], ['light', 'Light']], null, look),
       check('Match the visuals', U, 'match_colors', 'Uses the colour scheme on screen, and changes with it.', look),
       el('h2', {}, 'When Bloodmilk starts'), check('Open the settings', U, 'show_at_start'), check('Get this window ready', U, 'prepare', 'Loads it in the background, so it opens at once. Uses about 280 MB of memory.'), check('Show the hint', U, 'hint', 'The line in the picture that says how to open the settings.'),
       el('h2', {}, 'This window'), pick('Size of everything', U, 'size', [.8, .9, 1, 1.1, 1.25, 1.5].map(v => [v, Math.round(v * 100) + '%']), null, sized),

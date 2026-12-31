@@ -2,6 +2,9 @@
 #include "../internal.h"
 #include <SDL3/SDL.h>
 #include <gtk/gtk.h>
+#ifdef GDK_WINDOWING_X11
+#include <gdk/gdkx.h>
+#endif
 #include <webkit2/webkit2.h>
 #include <algorithm>
 #include <cmath>
@@ -110,7 +113,14 @@ void bm_panel_show(int32_t on) {
     create();
     if (g_open_max) gtk_window_maximize(GTK_WINDOW(g_panel));
     g_open_max = false;
-    gtk_window_present(GTK_WINDOW(g_panel));
+    gtk_window_set_keep_above(GTK_WINDOW(g_panel), g_top || bm::picture_full()); // or it would open behind the picture
+    gtk_widget_show(g_panel);
+    guint32 now = GDK_CURRENT_TIME;
+#ifdef GDK_WINDOWING_X11
+    // SDL had the click, so GTK has to ask when it is, or the desktop holds the window back.
+    if (GDK_IS_X11_WINDOW(gtk_widget_get_window(g_panel))) now = gdk_x11_get_server_time(gtk_widget_get_window(g_panel));
+#endif
+    gtk_window_present_with_time(GTK_WINDOW(g_panel), now);
     if (g_want.known) gtk_window_move(GTK_WINDOW(g_panel), g_want.x, g_want.y);
     g_want.known = false;
 }

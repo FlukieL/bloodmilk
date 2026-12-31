@@ -83,8 +83,15 @@ rm -rf "$out"; mkdir -p "$files/tools" "$files/cache" "$(dirname "$exe")"
 (cd "$root" && blood build -o "$exe")
 cp -R "$root/assets" "$files/assets"
 cp "$glslang" "$files/tools/glslang"; chmod +x "$files/tools/glslang"
+mkdir -p "$files/licenses"
+cp "$root/LICENSE" "$files/LICENSE.txt"
+cp "$root/packaging/licenses/glslang.txt" "$files/licenses/"
+cp "$tools"/sdl/SDL3-*/LICENSE.txt "$files/licenses/SDL.txt"
+cp "$tools/blood-$blood/LICENSE" "$files/licenses/Blood.txt"
+cp "$tools/blood-$blood/THIRD-PARTY-NOTICES.md" "$files/licenses/Blood third-party notices.md"
+version=$(sed -n 's/^ *version: "\(.*\)"/\1/p' "$root/package.blood")
 if [ $system = Darwin-arm64 ]; then
-  version=$(sed -n 's/^ *version: "\(.*\)"/\1/p' "$root/package.blood")
+  cp "$(find "$tools/moltenvk" -name LICENSE | head -1)" "$files/licenses/MoltenVK.txt"
   sed "s/@VERSION@/$version/g" "$root/packaging/macos/Info.plist" > "$out/Contents/Info.plist"
   mkdir -p "$out/Contents/Frameworks"
   cp "$(find "$tools/moltenvk" -name libMoltenVK.dylib -path '*macOS*' | head -1)" "$out/Contents/Frameworks/"
@@ -98,4 +105,7 @@ else echo 'warning: the shaders were not all prepared, so the first start will t
 if [ $system = Darwin-arm64 ]; then # an ad hoc signature, which Apple silicon insists on
   for part in "$files/tools/glslang" "$out/Contents/Frameworks/libMoltenVK.dylib" "$out"; do codesign --force --sign - "$part"; done
 fi
-echo "built $out"
+mkdir -p "$root/dist"
+if [ $system = Darwin-arm64 ]; then pack=$root/dist/Bloodmilk-$version-alpha-macos-arm64.zip; rm -f "$pack"; ditto -c -k --keepParent "$out" "$pack"
+else pack=$root/dist/Bloodmilk-$version-alpha-linux-x64.tar.gz; tar -czf "$pack" -C "$root/build" --transform 's/^app/Bloodmilk/' app; fi
+echo "built $out and $pack"

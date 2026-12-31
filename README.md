@@ -117,7 +117,7 @@ You need Windows, PowerShell 7 and Visual Studio 2019 or 2022 Build Tools with t
 
 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) explains the code. [CLAUDE.md](CLAUDE.md) has the short rules for AI coding tools.
 
-macOS, Linux and Android are not supported. Audio capture, windows, text and browser overlays use Windows interfaces, so each would need its own native layer.
+For macOS, Linux and Android, which are at an early stage, see [Building for macOS, Linux and Android](docs/BUILDING.md).
 
 ## Licence
 

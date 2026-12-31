@@ -40,6 +40,7 @@ void create() {
     g_panel.title = g_title;
     g_panel.minSize = NSMakeSize(560, 420);
     g_panel.delegate = g_self;
+    g_panel.collectionBehavior = NSWindowCollectionBehaviorFullScreenAuxiliary | NSWindowCollectionBehaviorMoveToActiveSpace; // so that it opens over a full screen picture
     g_panel.level = g_top ? NSFloatingWindowLevel : NSNormalWindowLevel;
     WKWebViewConfiguration *c = [WKWebViewConfiguration new];
     c.websiteDataStore = WKWebsiteDataStore.nonPersistentDataStore; // keeps nothing on disk
@@ -99,6 +100,7 @@ void bm_panel_show(int32_t on) {
         create();
         if (g_open_max && !g_panel.zoomed) [g_panel zoom:nil];
         g_open_max = false;
+        g_panel.level = g_top || bm::picture_full() ? NSFloatingWindowLevel : NSNormalWindowLevel;
         [g_panel makeKeyAndOrderFront:nil];
         [NSApp activateIgnoringOtherApps:YES];
     }

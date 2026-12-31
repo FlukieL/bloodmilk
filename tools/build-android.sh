@@ -28,6 +28,7 @@ if [ ! -f "$tools/glslang-android/glslang" ]; then
   curl -fsSL --retry 3 -o "$file" https://github.com/KhronosGroup/glslang/archive/refs/tags/16.7.0.tar.gz
   echo "68b6beb0d4575fdac61b0530a46a427993543124f751fd08954048b4bf6ec04e  $file" | sha256sum -c --quiet
   mkdir -p "$work/glslang-src" "$tools/glslang-android"; tar -xf "$file" -C "$work/glslang-src" --strip-components=1
+  sed -i '/set(ENABLE_GLSLANG_BINARIES OFF)/d' "$work/glslang-src/CMakeLists.txt" # it expects nobody to run it on a phone
   quiet cmake -S "$work/glslang-src" -B "$work/glslang" "${android[@]}" -DENABLE_OPT=OFF -DGLSLANG_TESTS=OFF -DBUILD_SHARED_LIBS=OFF
   quiet cmake --build "$work/glslang" --target glslang-standalone -j "$jobs"
   cp "$(find "$work/glslang/StandAlone" -name glslang -type f | head -1)" "$tools/glslang-android/glslang"
@@ -51,7 +52,7 @@ sed '/linux: Link/,/}/s/libs: .*/libs: ["bloodmilk_native"]/' "$root/package.blo
 (cd "$work/blood" && PATH=$tools/blood-linux-x86_64:$PATH BLOOD_CC=$bin/clang blood build bloodmilk.android_main --emit cdylib --target aarch64-unknown-linux-android$api -o "$libs/libbloodmilk.so")
 
 cp "$tools/glslang-android/glslang" "$libs/libglslang.so"
-cp -R "$root/assets" "$assets/assets"; cp -R "$root/build/app/cache" "$assets/cache"
+cp -R "$root/assets" "$assets/assets"; cp -R "$root"/build/app/{cache,licenses,LICENSE.txt} "$assets/"
 src=$(echo "$tools"/sdl/SDL3-*/android-project)
 cp -R "$src/app/src/main/java/org/libsdl" "$project/app/src/main/java/org/"
 cp -R "$src/gradle" "$src/gradlew" "$project/"; chmod +x "$project/gradlew"

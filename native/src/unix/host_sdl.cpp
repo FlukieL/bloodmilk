@@ -69,6 +69,7 @@ void post_event(char kind, const std::string &body) {
     if (g_events.size() < 4096) g_events.push_back(kind + body);
 }
 void picture_started() {}
+bool picture_full() { return g_full; }
 bool surface_lost() {
 #ifdef __ANDROID__
     const bool was = g_lost; g_lost = false; return was;
