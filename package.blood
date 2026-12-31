@@ -7,6 +7,16 @@ Package {
     windows: Windows { icon: "packaging/bloodmilk.ico", product: "Bloodmilk", description: "Bloodmilk music visualiser", company: "Bloodmilk", copyright: "Bloodmilk contributors" }
     ffi: Ffi {
         symbols: ["bm_*"]
+        // Built from native/src by tools/build.sh.
+        macos: Link {
+            lib_dirs: ["native/lib"]
+            libs: ["bloodmilk_native", "c++", "curl"]
+            frameworks: ["AppKit", "AudioToolbox", "AVFoundation", "Carbon", "CoreAudio", "CoreFoundation", "CoreGraphics", "CoreText", "CoreVideo", "Foundation", "ImageIO", "IOKit", "Metal", "QuartzCore", "UniformTypeIdentifiers", "WebKit"]
+        }
+        linux: Link {
+            lib_dirs: ["native/lib"]
+            libs: ["bloodmilk_native", "stdc++", "m", "curl", "webkit2gtk-4.1", "gtk-3", "gdk-3", "javascriptcoregtk-4.1", "pangocairo-1.0", "pango-1.0", "cairo", "gdk_pixbuf-2.0", "gio-2.0", "gobject-2.0", "glib-2.0", "pulse-simple", "pulse"]
+        }
         windows: Link {
             // Built from native/src by tools/native.ps1.
             lib_dirs: ["native/lib"]

@@ -137,7 +137,7 @@ pub fn Library.compile(lib: Library, source: str, stage: str) -> Vec<u8> needs {
     std.sys.write_text(input, source) catch { _ => { fail Bad { message: "The shader cache folder cannot be written to." } } }
     let out: [u8; 8192] = [0; 8192]
     let n: i32 = 0
-    let cmd = "\"${lib.root}/tools/glslang.exe\" -V --target-env vulkan1.3 -S $stage \"$input\" -o \"$cached\""
+    let cmd = "\"${lib.root}/tools/glslang${std.os.EXE_SUFFIX}\" -V --target-env vulkan1.3 -S $stage \"$input\" -o \"$cached\""
     let code = bloodmilk.native.Host.run(cmd, mut out, mut n)
     if code != 0 {
         let lines = ""

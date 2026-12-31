@@ -1,5 +1,10 @@
 // Shared between the native sources only.
 #pragma once
+#include <cstdint>
+#include <cstring>
+#include <string>
+#include "bm_native.h"
+#ifdef _WIN32
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif
@@ -7,20 +12,20 @@
 #define WIN32_LEAN_AND_MEAN
 #endif
 #include <windows.h>
-#include <cstdint>
-#include <cstring>
-#include <string>
-#include "bm_native.h"
+#endif
 
 namespace bm {
 int fail(const std::string &why);           // records the error, returns -1
 void post_event(char kind, const std::string &body);
-HWND main_window();
-std::wstring data_dir();
 void wake_host();
 void picture_started();                    // the GPU owns the picture window from now on
 
 inline std::string str(const uint8_t *p, size_t n) { return p && n ? std::string((const char *)p, n) : std::string(); }
+// Paths are UTF-16 on Windows and UTF-8 elsewhere.
+#ifdef _WIN32
+using Path = std::wstring;
+HWND main_window();
+std::wstring data_dir();
 inline std::wstring wide(const std::string &s) {
     if (s.empty()) return {};
     int n = MultiByteToWideChar(CP_UTF8, 0, s.data(), (int)s.size(), nullptr, 0);
@@ -35,6 +40,11 @@ inline std::string utf8(const std::wstring &w) {
     WideCharToMultiByte(CP_UTF8, 0, w.data(), (int)w.size(), &s[0], n, nullptr, nullptr);
     return s;
 }
+inline Path to_path(const std::string &s) { return wide(s); }
+#else
+using Path = std::string;
+inline Path to_path(const std::string &s) { return s; }
+#endif
 inline int32_t give(const std::string &s, uint8_t *out, size_t cap) {
     if (!out || s.size() > cap) return -1;
     memcpy(out, s.data(), s.size());
@@ -43,12 +53,22 @@ inline int32_t give(const std::string &s, uint8_t *out, size_t cap) {
 
 // Upload with a source row pitch, for bitmaps and browser frames.
 int gpu_upload_rows(int32_t id, const void *src, size_t pitch);
-bool save_png(const std::wstring &path, int w, int h, const uint8_t *bgra);
+bool save_png(const Path &path, int w, int h, const uint8_t *bgra);
 
+#ifdef _WIN32
 // Runs on the host thread.
 struct HostHooks { void (*start)(HWND); void (*stop)(); };
 void browser_host_message(WPARAM slot);
 void browser_host_stop();
 constexpr UINT WM_BM_BROWSER = WM_APP + 20;
 HWND host_hidden_window();
+#else
+// What gpu_vulkan.cpp needs from the window, in host_sdl.cpp.
+void *vulkan_loader();                     // vkGetInstanceProcAddr, or null
+const char *const *surface_extensions(uint32_t *count);
+bool make_surface(void *instance, void *surface); // VkInstance, VkSurfaceKHR *
+void window_size(int *w, int *h);          // in pixels, 0 while minimised
+void *main_sdl_window();
+void panel_pump();                         // lets the control panel work, once a frame
+#endif
 } // namespace bm

@@ -1,7 +1,9 @@
 // Vulkan 1.3 backend. Deliberately small: every draw is one full-target or
 // viewport-sized triangle with up to 8 textures and a block of floats. The Blood
 // side decides the passes.
+#ifdef _WIN32
 #define VK_USE_PLATFORM_WIN32_KHR
+#endif
 #define VK_NO_PROTOTYPES
 #include "internal.h"
 #include <vulkan/vulkan.h>
@@ -19,7 +21,7 @@
     X(vkDestroyInstance) X(vkEnumeratePhysicalDevices) X(vkGetPhysicalDeviceProperties) \
     X(vkGetPhysicalDeviceFeatures2) X(vkGetPhysicalDeviceQueueFamilyProperties) \
     X(vkGetPhysicalDeviceMemoryProperties) X(vkEnumerateDeviceExtensionProperties) \
-    X(vkCreateDevice) X(vkGetDeviceProcAddr) X(vkCreateWin32SurfaceKHR) X(vkDestroySurfaceKHR) \
+    X(vkCreateDevice) X(vkGetDeviceProcAddr) X(vkDestroySurfaceKHR) \
     X(vkGetPhysicalDeviceSurfaceSupportKHR) X(vkGetPhysicalDeviceSurfaceCapabilitiesKHR) \
     X(vkGetPhysicalDeviceSurfaceFormatsKHR) X(vkGetPhysicalDeviceSurfacePresentModesKHR)
 #define DEVICE_FNS(X) \
@@ -42,9 +44,15 @@
     X(vkCmdResetQueryPool) X(vkCmdWriteTimestamp2) X(vkGetQueryPoolResults)
 #define REFLEX_FNS(X) X(vkSetLatencySleepModeNV) X(vkLatencySleepNV) X(vkSetLatencyMarkerNV)
 
+#ifdef _WIN32
+#define SURFACE_FNS(X) X(vkCreateWin32SurfaceKHR)
+#else
+#define SURFACE_FNS(X)
+#endif
+
 #define DECL(n) static PFN_##n n;
 static PFN_vkGetInstanceProcAddr vkGetInstanceProcAddr;
-GLOBAL_FNS(DECL) INSTANCE_FNS(DECL) DEVICE_FNS(DECL) REFLEX_FNS(DECL)
+GLOBAL_FNS(DECL) INSTANCE_FNS(DECL) SURFACE_FNS(DECL) DEVICE_FNS(DECL) REFLEX_FNS(DECL)
 #undef DECL
 
 namespace {
@@ -64,7 +72,6 @@ struct Frame {
     VkDescriptorPool desc = 0; Buffer ubo; std::vector<Buffer> staging; VkQueryPool query = 0; bool timed = false;
 };
 
-HMODULE g_lib;
 VkInstance g_inst; VkPhysicalDevice g_phys; VkDevice g_dev; VkQueue g_queue; uint32_t g_family;
 VkSurfaceKHR g_surface; VkSwapchainKHR g_swap; VkFormat g_swap_fmt = VK_FORMAT_B8G8R8A8_UNORM;
 std::vector<Tex> g_swap_tex; std::vector<VkSemaphore> g_done;
@@ -84,8 +91,18 @@ std::mutex g_pipe_lock; std::condition_variable g_pipe_work, g_pipe_done;
 std::deque<std::shared_ptr<Pipe>> g_pipe_queue; std::vector<std::thread> g_pipe_threads; bool g_pipe_stop = false;
 std::map<int, Tex> g_tex; std::map<int, std::shared_ptr<Pipe>> g_pipes; int g_next_id = 1;
 std::vector<std::pair<uint64_t, Tex>> g_dead_tex; std::vector<std::pair<uint64_t, VkPipeline>> g_dead_pipes;
-int g_blank; float g_gpu_ms; std::string g_adapters; std::wstring g_capture;
+int g_blank; float g_gpu_ms; std::string g_adapters; bm::Path g_capture;
 bool g_reflex_ok, g_reflex; uint32_t g_reflex_us; VkSemaphore g_reflex_sem; uint64_t g_reflex_value, g_present_id;
+
+void window_size(int &w, int &h) {
+#ifdef _WIN32
+    RECT r{};
+    GetClientRect(bm::main_window(), &r);
+    w = r.right; h = r.bottom;
+#else
+    bm::window_size(&w, &h);
+#endif
+}
 
 Frame &cur() { return g_frames[g_frame_no % FRAMES]; }
 
@@ -240,8 +257,9 @@ int make_swapchain() {
     if (!check(vkGetPhysicalDeviceSurfaceCapabilitiesKHR(g_phys, g_surface, &caps), "surface")) return -1;
     g_extent = caps.currentExtent;
     if (g_extent.width == UINT32_MAX) {
-        RECT r; GetClientRect(bm::main_window(), &r);
-        g_extent = {(uint32_t)(r.right - r.left), (uint32_t)(r.bottom - r.top)};
+        int w = 0, h = 0;
+        window_size(w, h);
+        g_extent = {(uint32_t)w, (uint32_t)h};
     }
     if (!g_extent.width || !g_extent.height) return 0;
     uint32_t n = 0;
@@ -338,6 +356,7 @@ bool make_device(bool nvidia) {
     vkEnumerateDeviceExtensionProperties(g_phys, nullptr, &n, ex.data());
     auto has = [&](const char *name) { for (auto &e : ex) if (!strcmp(e.extensionName, name)) return true; return false; };
     std::vector<const char *> on{VK_KHR_SWAPCHAIN_EXTENSION_NAME};
+    if (has("VK_KHR_portability_subset")) on.push_back("VK_KHR_portability_subset"); // Vulkan on top of Metal
 
     VkPhysicalDevicePresentIdFeaturesKHR pid{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PRESENT_ID_FEATURES_KHR};
     g_reflex_ok = nvidia && has(VK_NV_LOW_LATENCY_2_EXTENSION_NAME) && has(VK_KHR_PRESENT_ID_EXTENSION_NAME);
@@ -461,7 +480,9 @@ void make_pipe(Pipe &p) {
     if (r != VK_SUCCESS) { p.pipe = 0; p.error = "The graphics driver refused a shader (" + std::to_string((int)r) + ")"; }
 }
 void pipe_worker() {
+#ifdef _WIN32
     SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
+#endif
     std::unique_lock<std::mutex> l(g_pipe_lock);
     for (;;) {
         g_pipe_work.wait(l, [] { return g_pipe_stop || !g_pipe_queue.empty(); });
@@ -523,21 +544,33 @@ int bm::gpu_upload_rows(int32_t id, const void *src, size_t pitch) {
 extern "C" {
 
 int32_t bm_gpu_init(const uint8_t *adapter, size_t adapter_len, int32_t vsync, int32_t nvidia) {
-    if (!(g_lib = LoadLibraryW(L"vulkan-1.dll"))) return bm::fail("Vulkan is not installed. Updating the graphics driver should add it.");
-    vkGetInstanceProcAddr = (PFN_vkGetInstanceProcAddr)(void *)GetProcAddress(g_lib, "vkGetInstanceProcAddr");
+#ifdef _WIN32
+    HMODULE lib = LoadLibraryW(L"vulkan-1.dll");
+    if (lib) vkGetInstanceProcAddr = (PFN_vkGetInstanceProcAddr)(void *)GetProcAddress(lib, "vkGetInstanceProcAddr");
+    const char *ext[] = {VK_KHR_SURFACE_EXTENSION_NAME, VK_KHR_WIN32_SURFACE_EXTENSION_NAME};
+    uint32_t ext_count = 2;
+#else
+    vkGetInstanceProcAddr = (PFN_vkGetInstanceProcAddr)bm::vulkan_loader();
+    uint32_t ext_count = 0;
+    const char *const *ext = bm::surface_extensions(&ext_count);
+#endif
+    if (!vkGetInstanceProcAddr) return bm::fail("Vulkan is not installed. Updating the graphics driver should add it.");
 #define LOAD(n) if (!(n = (PFN_##n)vkGetInstanceProcAddr(g_inst, #n))) return bm::fail("missing " #n);
     GLOBAL_FNS(LOAD)
     VkApplicationInfo app{VK_STRUCTURE_TYPE_APPLICATION_INFO};
     app.pApplicationName = "Bloodmilk"; app.apiVersion = VK_API_VERSION_1_3;
-    const char *ext[] = {VK_KHR_SURFACE_EXTENSION_NAME, VK_KHR_WIN32_SURFACE_EXTENSION_NAME};
     VkInstanceCreateInfo ci{VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO};
-    ci.pApplicationInfo = &app; ci.enabledExtensionCount = 2; ci.ppEnabledExtensionNames = ext;
+    ci.pApplicationInfo = &app; ci.enabledExtensionCount = ext_count; ci.ppEnabledExtensionNames = ext;
     if (!check(vkCreateInstance(&ci, nullptr, &g_inst), "instance")) return -1;
-    INSTANCE_FNS(LOAD)
+    INSTANCE_FNS(LOAD) SURFACE_FNS(LOAD)
 #undef LOAD
+#ifdef _WIN32
     VkWin32SurfaceCreateInfoKHR si{VK_STRUCTURE_TYPE_WIN32_SURFACE_CREATE_INFO_KHR};
     si.hinstance = GetModuleHandleW(nullptr); si.hwnd = bm::main_window();
     if (!check(vkCreateWin32SurfaceKHR(g_inst, &si, nullptr, &g_surface), "window surface")) return -1;
+#else
+    if (!bm::make_surface(g_inst, &g_surface)) return -1;
+#endif
     if (!pick_device(bm::str(adapter, adapter_len)) || !make_device(nvidia != 0)) return -1;
     uint32_t n = 0;
     vkGetPhysicalDeviceSurfaceFormatsKHR(g_phys, g_surface, &n, nullptr);
@@ -646,10 +679,10 @@ int32_t bm_frame_begin(int32_t *w, int32_t *h) {
     }
     Frame &f = cur();
     if (vkWaitForFences(g_dev, 1, &f.fence, VK_TRUE, 2000000000) != VK_SUCCESS) return bm::fail("The graphics card stopped responding");
-    RECT r{};
-    GetClientRect(bm::main_window(), &r);
-    if (r.right < 1 || r.bottom < 1) return 0;
-    if (!g_swap || (uint32_t)r.right != g_extent.width || (uint32_t)r.bottom != g_extent.height) g_swap_dirty = true;
+    int ww = 0, wh = 0;
+    window_size(ww, wh);
+    if (ww < 1 || wh < 1) return 0;
+    if (!g_swap || (uint32_t)ww != g_extent.width || (uint32_t)wh != g_extent.height) g_swap_dirty = true;
     for (int tries = 0;; tries++) {
         if (g_swap_dirty) { int s = make_swapchain(); if (s <= 0) return s; }
         VkResult a = vkAcquireNextImageKHR(g_dev, g_swap, 1000000000, f.acquired, 0, &g_image);
@@ -744,7 +777,7 @@ int32_t bm_pass(int32_t target, int32_t pipe, const int32_t *tex, size_t tn, con
     return 0;
 }
 
-int32_t bm_gpu_capture(const uint8_t *path, size_t len) { g_capture = bm::wide(bm::str(path, len)); return 0; }
+int32_t bm_gpu_capture(const uint8_t *path, size_t len) { g_capture = bm::to_path(bm::str(path, len)); return 0; }
 
 int32_t bm_frame_end(void) {
     if (!g_in_frame) return bm::fail("no frame is open");

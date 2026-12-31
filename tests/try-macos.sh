@@ -1,0 +1,18 @@
+#!/usr/bin/env bash
+# Opens the built Mac app, takes a picture of a scene and one of the whole screen
+# with the control panel, and checks that neither run ends badly.
+set -uo pipefail
+root=$(cd "$(dirname "$0")/.." && pwd); out=$root/build/try; app=$root/build/Bloodmilk.app/Contents/MacOS/Bloodmilk
+rm -rf "$out"; mkdir -p "$out"
+bad=0
+"$app" --data "$out/one" --demo --scene neon_highway --seconds 3 --shot "$out/scene.png" > "$out/scene.txt" 2>&1 || bad=1
+cat "$out/scene.txt"
+[ -s "$out/scene.png" ] || { echo 'FAIL  no picture of the scene'; bad=1; }
+"$app" --data "$out/two" --demo --scene plasma_veins --panel > "$out/panel.txt" 2>&1 & pid=$!
+sleep 15
+screencapture -x "$out/screen.png" || echo 'the screen could not be photographed'
+if kill -0 $pid 2>/dev/null; then echo 'pass  still running with the control panel open'; else echo 'FAIL  it stopped with the control panel open'; bad=1; fi
+kill $pid 2>/dev/null; wait $pid 2>/dev/null
+cat "$out/panel.txt"
+[ -s "$out/two/settings.json" ] && echo 'pass  the control panel answered' || echo 'note  no settings were saved'
+exit $bad
