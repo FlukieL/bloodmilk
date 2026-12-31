@@ -341,7 +341,7 @@ pub fn App.send_full(mut a: App) needs { bloodmilk.native.Audio, bloodmilk.nativ
     for s in a.lib.scenes {
         scenes.push(bloodmilk.panel.SceneInfo {
             id: s.id.clone(), name: s.name.clone(), author: s.author.clone(), tags: s.tags.clone(), kind: bloodmilk.panel.kind_name(s.kind),
-            user: s.user, error: s.error.clone(), params: s.params.clone(),
+            user: s.user, error: s.error.clone(), params: s.params.clone(), frame: [s.frame[0], s.frame[1]], solid: s.solid,
         })
     }
     let g = bloodmilk.native.Gpu.name(mut b)
@@ -588,6 +588,8 @@ pub fn App.draw(mut a: App, w: i32, h: i32, dt: f32) needs { bloodmilk.native.Gp
         a.layer.truncate(0)
         a.layer.push(bloodmilk.gfx.Actor.new(a.set.layer.scene, 1, 0.0, mut a.rng))
     }
+    let spot = a.set.layer.clone()
+    a.stage.place = [spot.x, spot.y, std.f32.max(spot.size * (1.0 + spot.pulse * a.side.beat * 0.35), 0.01), spot.turn / 360.0 * std.f32.TAU]
     let layer = if side { a.act("layer", 0, dt) } else { 0 }
     let effect = if a.effect.is_empty() { 0 } else { a.act("effect", 0, dt) }
 

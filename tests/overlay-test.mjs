@@ -90,6 +90,20 @@ try {
   ok('text shape settings show', await js(`document.body.textContent.includes('Repeat without a break')`));
   await press('Add a web page'); await js(`S.browsers[0].url = '${pathToFileURL(join(root, 'tests/pages/green.html')).href}'; S.browsers[0].turn = 45; S.browsers[0].scale = .3; S.browsers[0].x = .8; S.browsers[0].y = .3; again()`);
   ok('a web page shows, turned', await until(async () => near(await at(.75, .2), 0, 255, 0, 60) && !near(await at(.67, .4), 0, 255, 0, 90), 15000), await at(.75, .2)); await picture('page');
+  // The second layer is arranged the same way. The meters are bright and solid, so they are easy to find.
+  const kept = await js(`JSON.stringify([S.texts, S.browsers, S.images])`); await js(`S.texts = []; S.browsers = []; S.images = []; S.audio.layer.kind = 0; again()`); await press('Second layer'); await js(`S.layer.additive = false; S.layer.opacity = 1; S.layer.scene = 'layer_meters'; again()`);
+  const lamp = async (x, y) => { const c = await at(x, y); return Math.min(...c) > 90; };
+  ok('the second layer shows in the preview', await until(() => lamp(.5 - .52 / 3.556 - .03, .5 + .03)), await at(.32, .53)); await picture('layer');
+  const lay = () => js(`(({ x, y, size, turn }) => ({ x, y, size, turn }))(S.layer)`), full0 = await frame('.frame'); ok('its frame fits the visual', Math.abs(full0.w / full0.h - 2.1 / .8) < .05, full0.w / full0.h);
+  await pull(await frame('.thing.on'), stageBox.w * .15, -stageBox.h * .2, 1); let put = await lay(); ok('dragging moves the second layer', Math.abs(put.x - .65) < .01 && Math.abs(put.y - .3) < .01, JSON.stringify(put));
+  await pull(await frame('[data-grip="1,1"]'), -60, -20); const small = await lay(); ok('a corner resizes it', small.size < .95 && small.size > .3, small.size);
+  const k2 = await frame('.turn'), m2 = await frame('.frame'); await pull(k2, m2.y - k2.y, m2.y - k2.y); ok('and it turns', Math.abs(Math.abs((await lay()).turn) - 90) < 1, (await lay()).turn);
+  const seen = await js(`(() => { const o = S.layer, d = turned(.52 * o.size / 2 , .05 * o.size, o.turn); return [o.x + d[0] / wideness(), o.y + d[1]]; })()`); ok('the picture follows', await until(() => lamp(...seen)), await at(...seen)); await picture('layer-turned');
+  ok('it is saved', await until(() => Math.abs(saved().layer.turn) === 90 && saved().audio.layer.on)); await press('Undo'); ok('undo works for it', (await lay()).turn === 0);
+  await js(`document.querySelector('.visuals [title="Beating Heart"]').click()`); ok('another visual takes its place', await until(() => saved().layer.scene === 'layer_heart') && (await lay()).x === small.x); await picture('layer-heart');
+  await press('Back to the middle'); ok('back to the middle', await js(`S.layer.x === .5 && S.layer.size === 1`)); await js(`document.querySelector('[aria-label^="Hide: "]').click()`); ok('and hidden', await until(() => !saved().audio.layer.on));
+  await js(`tab = 'Audio'; draw()`); await picture('layer-audio'); ok('the sound page leads to it', await js(`(() => { [...document.querySelectorAll('#page button')].find(b => b.textContent.startsWith('Move, resize')).click(); return tab === 'Overlays' && sel.kind === 'layer'; })()`));
+  await js(`[S.texts, S.browsers, S.images] = ${kept}; again()`);
   ok('nothing is drawn as an object', await js(`!document.body.textContent.includes('[object')`));
 
   await js(`send('key', { id: 'T' })`); ok('a hotkey that hides them is explained', await until(() => js(`document.querySelector('.warn')?.textContent.includes('text and images')`))); await press('Show them'); ok('and undone', await until(() => js(`!document.querySelector('.warn')`)));

@@ -10,7 +10,7 @@ A music visualiser for Windows in the spirit of Milkdrop. It listens to whatever
 
 This is an alpha version. Expect rough edges.
 
-- 41 scenes, 3 overlay layers, 4 event effects and 10 transitions. Each is [one text file](docs/SCENES.md) you can edit live and share.
+- 41 scenes, 13 second layer visuals, 4 event effects and 10 transitions. Each is [one text file](docs/SCENES.md) you can edit live and share.
 - Reacts to any output or input device, with beat detection. A second layer can react to its own input, such as a microphone.
 - 10 colour schemes that apply to every scene, plus your own and random ones.
 - Text, images and web pages on top, arranged with the mouse on a live preview: drag, resize and turn. Images and pages can be see-through, or lose a coloured, dark or light background.
@@ -109,7 +109,9 @@ Under **Text**, set **Shape** to follow the scene, and the words bend around wha
 
 ### Second layer
 
-Under **Audio**, **Only when it is loud** hides the second layer until its input passes the level you set.
+An extra visual on top of the scene, such as singing lips, needle meters or a neon frame, with its own sound. Under **Overlays**, press **Second layer**, pick a visual, then drag it where you want it. Its corners resize it and the round handle turns it.
+
+Under **Audio**, choose what it listens to. **Only when it is loud** hides the second layer until its input passes the level you set.
 
 ### The settings window
 

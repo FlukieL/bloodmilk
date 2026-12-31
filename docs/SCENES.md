@@ -82,6 +82,11 @@ vec2 path(float t) { return ring(t, 0.5 + 0.1 * BASS); } // a circle, clockwise,
 
 Layers and events return alpha: 0 shows the scene below, 1 covers it.
 
+People can move, resize and turn a layer. Bloodmilk does that for you, so draw it in the middle of the picture, or along an edge if it belongs there. Two more lines at the top help:
+
+- `// frame: 2 0.8` is how wide and high the visual is around the middle, in the units of `centre`, where the picture is 2 high. The visual editor puts its frame there. Without it, or with 0, the frame is the whole picture.
+- `// solid: yes` is for visuals that should cover the scene, such as a meter. The others add light to it.
+
 ## What you can use
 
 `uv` is 0 to 1 from the top left. Colours are linear light and may go above 1, which glows.

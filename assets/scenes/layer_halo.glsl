@@ -1,6 +1,7 @@
 // name: Voice Halo
 // author: Bloodmilk
 // kind: layer
+// frame: 2 2
 // feedback: off
 // param: Radius 0.45
 // param: Thickness 0.4

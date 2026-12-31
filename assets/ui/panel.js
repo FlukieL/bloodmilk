@@ -246,23 +246,26 @@ window.addEventListener('keydown', e => {
 }, true);
 
 // ---- Text, images and web pages: arranged by hand on a live picture ----
-const KINDS = { page: ['browsers', 'Web page'], image: ['images', 'Image'], text: ['texts', 'Text'] }; // in the order they are drawn
+const KINDS = { layer: ['', 'Second layer'], page: ['browsers', 'Web page'], image: ['images', 'Image'], text: ['texts', 'Text'] }; // in the order they are drawn
 let sel = null, stage = null, shapes = {}, past = [], asked = 0, dropAt = null, jump = false;
-const listOf = k => S[KINDS[k][0]], itemOf = s => s && listOf(s.kind)[s.i], same = (a, b) => !!a && !!b && a.kind === b.kind && a.i === b.i;
+// There is one second layer, always there and switched on under Audio. Here it looks like the other things.
+const second = Object.defineProperties({}, Object.fromEntries(['on', 'scene', 'x', 'y', 'size', 'turn'].map(k => { const at = () => k === 'on' ? S.audio.layer : S.layer; return [k, { enumerable: true, get: () => at()[k], set: v => { at()[k] = v; } }]; })));
+const visual = () => full.scenes.find(s => s.id === S.layer.scene) || { name: 'Nothing', frame: [0, 0], params: [] };
+const listOf = k => k === 'layer' ? [second] : S[KINDS[k][0]], itemOf = s => s && listOf(s.kind)[s.i], same = (a, b) => !!a && !!b && a.kind === b.kind && a.i === b.i;
 const things = () => Object.keys(KINDS).flatMap(kind => listOf(kind).map((o, i) => ({ kind, i })));
-const nameOf = s => { const o = itemOf(s); return s.kind === 'page' ? o.name || 'Web page' : (s.kind === 'image' ? o.file : o.image || o.text).split(s.kind === 'image' || o.image ? /[\\/]/ : '\n').filter(Boolean)[s.kind === 'image' || o.image ? 'pop' : 'shift']() || 'Empty'; };
+const nameOf = s => { const o = itemOf(s); return s.kind === 'layer' ? visual().name : s.kind === 'page' ? o.name || 'Web page' : (s.kind === 'image' ? o.file : o.image || o.text).split(s.kind === 'image' || o.image ? /[\\/]/ : '\n').filter(Boolean)[s.kind === 'image' || o.image ? 'pop' : 'shift']() || 'Empty'; };
 const wideness = () => live.width ? live.width / live.height : 16 / 9;
-const snapshot = () => JSON.stringify([S.texts, S.images, S.browsers]);
+const snapshot = () => JSON.stringify([S.texts, S.images, S.browsers, S.layer, S.audio.layer.on]);
 function remember() { const now = snapshot(); if (past[past.length - 1] !== now) past.push(now); if (past.length > 60) past.shift(); }
 function undo() {
   const now = snapshot(); while (past.length && past[past.length - 1] === now) past.pop();
   if (!past.length) { toast('Nothing to undo.'); return; }
-  [S.texts, S.images, S.browsers] = JSON.parse(past.pop()); if (!itemOf(sel)) sel = null; again();
+  [S.texts, S.images, S.browsers, S.layer, S.audio.layer.on] = JSON.parse(past.pop()); if (!itemOf(sel)) sel = null; again();
 }
 function choose(s, then) { sel = s; fontOpen = -1; draw(); then && then(); }
 function add(kind, o) { remember(); listOf(kind).push(o); sel = { kind, i: listOf(kind).length - 1 }; again(); }
-function remove(s) { remember(); listOf(s.kind).splice(s.i, 1); sel = null; again(); toast('Removed. Ctrl+Z or Undo brings it back.'); }
-function twin(s) { remember(); const l = listOf(s.kind), o = structuredClone(l[s.i]); o.x = Math.min(1, o.x + .03); o.y = Math.min(1, o.y + .03); l.splice(s.i + 1, 0, o); sel = { kind: s.kind, i: s.i + 1 }; again(); }
+function remove(s) { remember(); if (s.kind === 'layer') { second.on = false; sel = null; again(); return; } listOf(s.kind).splice(s.i, 1); sel = null; again(); toast('Removed. Ctrl+Z or Undo brings it back.'); }
+function twin(s) { if (s.kind === 'layer') return; remember(); const l = listOf(s.kind), o = structuredClone(l[s.i]); o.x = Math.min(1, o.x + .03); o.y = Math.min(1, o.y + .03); l.splice(s.i + 1, 0, o); sel = { kind: s.kind, i: s.i + 1 }; again(); }
 function shift(s, by) { const l = listOf(s.kind), to = s.i + by; if (to < 0 || to >= l.length) return; remember(); [l[s.i], l[to]] = [l[to], l[s.i]]; sel = { kind: s.kind, i: to }; again(); }
 function sendFiles(files, replace = -1) {
   if (!files.length) return;
@@ -274,6 +277,7 @@ function askFile(replace = -1) { const n = el('input', { type: 'file', accept: '
 // Width and height in shares of the picture's height. `free` can be turned and sized from a corner.
 function boxOf(s) {
   const o = itemOf(s), A = wideness();
+  if (s.kind === 'layer') { const [w, h] = visual().frame; return { w: o.size * (w ? w / 2 : A), h: o.size * (h ? h / 2 : 1), free: true }; }
   if (s.kind === 'page') { const w = o.scale * A; return { w: w * (1 - o.crop[0] - o.crop[2]), h: w * o.height / o.width * (1 - o.crop[1] - o.crop[3]), free: true }; }
   if (s.kind === 'image') { const p = (live.pictures || [])[s.i], r = p && p.h ? p.w / p.h : 1; return { w: o.size * r * (1 - o.crop[0] - o.crop[2]), h: o.size * (1 - o.crop[1] - o.crop[3]), free: true }; }
   if (o.follow === 'circle') return { w: o.radius, h: o.radius, round: true };
@@ -313,7 +317,7 @@ function makeStage() {
 const tidyShare = v => Math.min(1.5, Math.max(-.5, Math.round(v * 1000) / 1000));
 function gesture(e, s, grip) {
   const o = itemOf(s), r = stage.getBoundingClientRect(), H = r.height, b = boxOf(s), W = r.width;
-  const from = { x: o.x, y: o.y, turn: o.turn || 0 }, key = s.kind === 'page' ? 'scale' : b.round ? 'radius' : 'size', size = o[key], limits = s.kind === 'text' ? (b.round ? [.1, 2] : [.01, 1]) : [.01, 4];
+  const from = { x: o.x, y: o.y, turn: o.turn || 0 }, key = s.kind === 'page' ? 'scale' : b.round ? 'radius' : 'size', size = o[key], limits = s.kind === 'text' ? (b.round ? [.1, 2] : [.01, 1]) : s.kind === 'layer' ? [.05, 4] : [.01, 4];
   const cx = from.x * W, cy = from.y * H, px = e.clientX - r.left, py = e.clientY - r.top;
   let moved = false;
   remember(); drag = { stage: true };
@@ -414,26 +418,36 @@ const pageFields = (b, i, key) => [
   card(key + 'page', 'The page itself', `${b.width} × ${b.height}`, number('Page width', b, 'width', 16, 4096), number('Page height', b, 'height', 16, 4096), range('Frames per second', b, 'fps', 1, 60, 1), check('Mute the page', b, 'muted')),
   card(key + 'music', 'Music and colours', '', percent('Pulse on beats', b, 'pulse'), percent('Blend into scheme', b, 'tint')),
   card(key + 'place', 'Exact place', '', places({ kind: 'page', i }), percent('Across', b, 'x'), percent('Down', b, 'y'), degrees(b))];
-const LINES = { text: 'M4 6V4H16V6M10 4V16M7.5 16H12.5', image: 'M3 4H17V16H3ZM3 13 7.5 8.5 11 12 13 10 17 14M13.5 7H13.6', page: 'M2.5 4H17.5V16H2.5ZM2.5 7.5H17.5M5 5.7H5.1', eye: 'M2 10C5 5 15 5 18 10C15 15 5 15 2 10ZM10 8A2 2 0 1 0 10.01 8', shut: 'M2 10C5 15 15 15 18 10M5 13 3.5 15M10 14V16.5M15 13 16.5 15', up: 'M5 12 10 7 15 12', down: 'M5 8 10 13 15 8', copy: 'M7 7H16V16H7ZM4 13V4H13', bin: 'M4 6H16M8 6V4H12V6M6 6 7 16H13L14 6' };
+// The second layer's visuals, each with a small picture.
+const visuals = () => el('div', { className: 'visuals', role: 'group', ariaLabel: 'Visual' }, ofKind('layer').map(s => el('button', { type: 'button', 'aria-pressed': s.id === S.layer.scene, title: s.name, onclick: () => { S.layer.scene = s.id; S.layer.additive = !s.solid; again(); } },
+  el('span', { className: 'thumb' }, !s.user && el('img', { src: `thumbs/${s.id}.jpg`, alt: '', draggable: false, onerror: e => e.target.remove() })), el('span', {}, s.name))));
+const loudOnly = () => S.layer.when_loud && el('p', { className: 'tip' }, 'It only shows while its sound is loud. That is set under Audio.');
+const layerFields = (o, i, key) => [
+  !o.on && el('div', { className: 'row' }, button('Show it', () => { remember(); o.on = true; again(); }, { className: 'main' })), loudOnly(), visuals(), broken(ofKind('layer')),
+  percent('Size', S.layer, 'size', .05, 3), percent('Opacity', S.layer, 'opacity'), check('Add light', S.layer, 'additive', 'Brightens the scene instead of covering it.'), percent('Pulse on beats', S.layer, 'pulse'),
+  card(key + 'sliders', 'Sliders', visual().name, sceneParams(S.layer.scene)),
+  card(key + 'place', 'Exact place', '', places({ kind: 'layer', i }), percent('Across', S.layer, 'x'), percent('Down', S.layer, 'y'), degrees(S.layer)),
+  el('div', { className: 'row' }, button('Back to the middle', () => { remember(); Object.assign(S.layer, { x: .5, y: .5, size: 1, turn: 0 }); again(); }, { className: 'quiet' }), button('Choose its sound', () => { tab = 'Audio'; draw(); }, { className: 'quiet' }))];
+const LINES = { layer: 'M10 3 17 7 10 11 3 7ZM3 10.5 10 14.5 17 10.5M3 14 10 18 17 14', text: 'M4 6V4H16V6M10 4V16M7.5 16H12.5', image: 'M3 4H17V16H3ZM3 13 7.5 8.5 11 12 13 10 17 14M13.5 7H13.6', page: 'M2.5 4H17.5V16H2.5ZM2.5 7.5H17.5M5 5.7H5.1', eye: 'M2 10C5 5 15 5 18 10C15 15 5 15 2 10ZM10 8A2 2 0 1 0 10.01 8', shut: 'M2 10C5 15 15 15 18 10M5 13 3.5 15M10 14V16.5M15 13 16.5 15', up: 'M5 12 10 7 15 12', down: 'M5 8 10 13 15 8', copy: 'M7 7H16V16H7ZM4 13V4H13', bin: 'M4 6H16M8 6V4H12V6M6 6 7 16H13L14 6' };
 function rowFor(s) {
   const o = itemOf(s), small = (d, name, onclick, off) => el('button', { type: 'button', className: 'tool', title: name, ariaLabel: `${name}: ${nameOf(s)}`, disabled: !!off, onclick }, icon(LINES[d]));
   const bad = s.kind === 'image' && o.on && (live.pictures || [])[s.i]?.failed;
-  return el('div', { className: 'layer' + (same(s, sel) ? ' on' : '') + (o.on ? '' : ' off') }, el('button', { type: 'button', className: 'name', 'aria-pressed': same(s, sel), onclick: () => choose(s) }, icon(LINES[s.kind]), el('span', {}, nameOf(s)), el('small', {}, bad ? 'not found' : !o.on ? 'hidden' : o.timed ? 'comes and goes' : '')),
-    small(o.on ? 'eye' : 'shut', o.on ? 'Hide' : 'Show', () => { remember(); o.on = !o.on; again(); }), small('up', 'Bring forward', () => shift(s, 1), s.i === listOf(s.kind).length - 1), small('down', 'Send back', () => shift(s, -1), !s.i), small('copy', 'Duplicate', () => twin(s), s.kind === 'page' && S.browsers.length >= 8), small('bin', 'Remove', () => remove(s)));
+  return el('div', { className: 'layer' + (same(s, sel) ? ' on' : '') + (o.on ? '' : ' off') }, el('button', { type: 'button', className: 'name', 'aria-pressed': same(s, sel), onclick: () => choose(s) }, icon(LINES[s.kind]), el('span', {}, nameOf(s)), el('small', {}, bad ? 'not found' : !o.on ? 'hidden' : s.kind === 'layer' ? 'second layer' : o.timed ? 'comes and goes' : '')),
+    small(o.on ? 'eye' : 'shut', o.on ? 'Hide' : 'Show', () => { remember(); o.on = !o.on; again(); }), s.kind !== 'layer' && [small('up', 'Bring forward', () => shift(s, 1), s.i === listOf(s.kind).length - 1), small('down', 'Send back', () => shift(s, -1), !s.i), small('copy', 'Duplicate', () => twin(s), s.kind === 'page' && S.browsers.length >= 8), small('bin', 'Remove', () => remove(s))]);
 }
 const freshText = () => ({ on: true, text: 'Your text', image: '', font: 'Segoe UI', size: .1, weight: 700, italic: false, color: '#ffffff', scheme: false, opacity: 1, x: .5, y: .5, outline: 0, outline_color: '#000000', glow: .5, glow_color: '#c4122f', pulse: .15, wobble: 0, shimmer: 0, feed: false, follow: '', radius: .6, offset: .6, travel: 0, repeat: false, scroll: '', scroll_speed: .15, scroll_gap: .1, spacing: 0, turn: 0, timed: false, every: 300, stay: 60, fade: 2 });
 const freshPage = () => ({ on: true, name: 'Web page', url: '', width: 1280, height: 720, fps: 30, muted: true, x: .5, y: .5, scale: .5, opacity: 1, key: 'none', key_color: '#00ff00', similarity: .12, softness: .08, spill: .1, crop: [0, 0, 0, 0], tint: 0, pulse: 0, turn: 0 });
 function overlays() {
   if (!itemOf(sel)) sel = null;
   stage = stage || makeStage(); const all = things().reverse(), o = itemOf(sel), away = [live.texts_hidden && 'text and images', live.pages_hidden && 'web pages'].filter(Boolean);
-  const kids = o ? { text: textFields, image: imageFields, page: pageFields }[sel.kind](o, sel.i, sel.kind) : [el('p', {}, all.length ? 'Click something in the picture or in the list to change it.' : 'Nothing is on top of the visuals yet. Add some text, an image or a web page.')];
+  const kids = o ? { layer: layerFields, text: textFields, image: imageFields, page: pageFields }[sel.kind](o, sel.i, sel.kind) : [el('p', {}, all.length > 1 || second.on ? 'Click something in the picture or in the list to change it.' : 'Nothing is on top of the visuals yet. Add some text, an image or a web page, or show the second layer, a visual with its own sound.')];
   const side = el('div', { className: 'side', onpointerdown: remember, onfocusin: remember, oninput: () => layOut(), onchange: () => layOut() }, el('section', { className: 'box', id: 'chosen' }, el('h2', {}, o ? `${KINDS[sel.kind][1]}: ${nameOf(sel)}` : 'Settings'), kids));
   const first = side.querySelector('textarea'); if (first) { first.id = 'words'; first.closest('.field').querySelector('label').htmlFor = 'words'; }
   setTimeout(() => { learn(); layOut(); look(); });
   return el('div', { className: 'split editor' }, el('div', { className: 'left' },
     el('section', { className: 'box' }, el('h2', {}, 'On top of the visuals'),
       away.length > 0 && el('p', { className: 'warn' }, `All ${away.join(' and ')} are switched off with a hotkey. `, button('Show them', () => send('unhide'))),
-      el('div', { className: 'row adds' }, button('Add text', () => add('text', freshText()), { className: 'main' }), button('Add an image', () => askFile(), { className: 'main' }), button('Add a web page', () => add('page', freshPage()), { className: 'main', disabled: S.browsers.length >= 8 }), button('Undo', undo, { className: 'quiet' })),
+      el('div', { className: 'row adds' }, button('Add text', () => add('text', freshText()), { className: 'main' }), button('Add an image', () => askFile(), { className: 'main' }), button('Add a web page', () => add('page', freshPage()), { className: 'main', disabled: S.browsers.length >= 8 }), button('Second layer', () => { remember(); second.on = true; sel = { kind: 'layer', i: 0 }; again(); }, { className: 'main' }), button('Undo', undo, { className: 'quiet' })),
       el('div', { className: 'around' }, stage), el('p', { className: 'tip' }, 'Drag to move, corners to resize, the round handle to turn. Things snap into line; hold Alt to stop that. You can also drop pictures here.')),
     all.length > 0 && el('section', { className: 'box' }, el('h2', {}, 'Everything on top'), el('div', { className: 'layers' }, all.map(rowFor)))), side);
 }
@@ -503,7 +517,7 @@ const pages = {
       el('h2', {}, 'Second layer'), el('p', {}, 'An extra visual on top with its own input, such as a microphone.'), check('Show the second layer', S.audio.layer, 'on'), source(S.audio.layer), percent('Sensitivity', S.audio.layer, 'gain', 0, 5), meter('l'),
       check('Only when it is loud', S.layer, 'when_loud', 'Hides the layer until its own input gets loud, such as a drop or a shout.', draw),
       S.layer.when_loud && [field('Loudness now', el('progress', { id: 'loud', max: 1, value: 0 }), null, el('output', { id: 'loud-state' })), percent('Appears above', S.layer, 'threshold', 0, 1, 'Set it just under where the bar above goes in the loud parts.'), range('Stays for', S.layer, 'hold', 0, 10, 0.1, null, v => (+v).toFixed(1) + ' s')],
-      pick('Visual', S.layer, 'scene', names('layer'), null, draw), percent('Opacity', S.layer, 'opacity'), check('Add light', S.layer, 'additive', 'Brightens the scene instead of covering it.'), sceneParams(S.layer.scene), broken(ofKind('layer')), button('Look for new devices', () => send('refresh'), { className: 'quiet' })];
+      visuals(), el('div', { className: 'row' }, button('Move, resize and adjust it', () => { sel = { kind: 'layer', i: 0 }; tab = 'Overlays'; draw(); })), broken(ofKind('layer')), button('Look for new devices', () => send('refresh'), { className: 'quiet' })];
   },
   Performance() {
     const P = S.perf, O = S.output;

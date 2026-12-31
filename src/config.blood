@@ -83,6 +83,14 @@ pub struct Layer {
     pub scene: str = "layer_halo"
     pub opacity: f32 = 0.9
     pub additive: bool = true
+    /// Its middle, in shares of the picture, and its size, where 1 fills the picture.
+    pub x: f32 = 0.5
+    pub y: f32 = 0.5
+    pub size: f32 = 1.0
+    /// Degrees, clockwise.
+    pub turn: f32 = 0.0
+    /// How much it grows on a beat of its own sound.
+    pub pulse: f32 = 0.0
     /// Only show it while its own sound is at least `threshold` loud.
     pub when_loud: bool = false
     /// 0 = -60 dB, 1 = as loud as sound gets.
@@ -320,6 +328,12 @@ pub fn Settings.tidy(mut s: Settings) {
         p.seconds = fix(p.seconds, 2.0, 86400.0)
         p.color_seconds = fix(p.color_seconds, 0.0, 86400.0)
     }
+    s.layer.opacity = fix(s.layer.opacity, 0.0, 1.0)
+    s.layer.x = fix(s.layer.x, -1.0, 2.0)
+    s.layer.y = fix(s.layer.y, -1.0, 2.0)
+    s.layer.size = fix(s.layer.size, 0.05, 4.0)
+    s.layer.turn = fix(s.layer.turn, -360.0, 360.0)
+    s.layer.pulse = fix(s.layer.pulse, 0.0, 1.0)
     s.layer.threshold = fix(s.layer.threshold, 0.0, 1.0)
     s.layer.hold = fix(s.layer.hold, 0.0, 60.0)
     let words: Vec<Text> = []
