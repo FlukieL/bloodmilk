@@ -20,7 +20,9 @@ namespace winrt::impl { Windows::Foundation::AsyncStatus wait_for(Windows::Found
 #include <windows.graphics.directx.direct3d11.interop.h>
 #include <WebView2.h>
 #include <WebView2EnvironmentOptions.h>
+#include <algorithm>
 #include <atomic>
+#include <chrono>
 #include <memory>
 #include <mutex>
 #include <vector>
@@ -32,11 +34,18 @@ namespace wuc = winrt::Windows::UI::Composition;
 namespace wgc = winrt::Windows::Graphics::Capture;
 namespace wgd = winrt::Windows::Graphics::DirectX;
 
+// Newer than the SDK used here. Windows holds a capture just under 60 frames a second until told otherwise.
+struct __declspec(uuid("67c0ea62-1f85-5061-925a-239be0ac09cb")) CaptureSession5 : ::IInspectable {
+    virtual HRESULT __stdcall get_MinUpdateInterval(int64_t *hundred_ns) = 0;
+    virtual HRESULT __stdcall put_MinUpdateInterval(int64_t hundred_ns) = 0;
+};
+
 namespace {
 ComPtr<ICoreWebView2Environment> g_env;
 bool g_env_failed, g_env_pending;
 std::vector<std::function<void(ICoreWebView2Environment *)>> g_waiting;
 
+using Clock = std::chrono::steady_clock;
 struct Pixels { std::mutex lock; std::vector<uint8_t> data; int w = 0, h = 0; bool fresh = false; };
 
 struct View { // host thread, except for frame()
@@ -49,8 +58,9 @@ struct View { // host thread, except for frame()
     winrt::event_token token{};
     ComPtr<ID3D11Texture2D> staging;
     std::mutex frame_lock;
-    ULONGLONG last = 0;
-    int w = 0, h = 0, fps = 30;
+    std::vector<uint8_t> back; // filled here, then swapped in, so drawing never waits for a copy
+    Clock::time_point due{};
+    int w = 0, h = 0, fps = 60;
     bool closed = false, waiting = false;
 
     void close() {
@@ -63,7 +73,7 @@ struct View { // host thread, except for frame()
 };
 
 struct Slot { // shared between the threads, guarded by g_slot_lock
-    std::string url; int w = 0, h = 0, fps = 30, muted = 1; bool wanted = false;
+    std::string url; int w = 0, h = 0, fps = 60, muted = 1; bool wanted = false;
     std::shared_ptr<Pixels> pixels;
 };
 std::mutex g_slot_lock;
@@ -90,6 +100,7 @@ bool graphics() {
 }
 
 void read_frame(View *v); // with frame_lock held
+void pause(Clock::duration time);
 
 void on_frame(std::shared_ptr<View> v, wgc::Direct3D11CaptureFramePool const &pool) {
     auto frame = pool.TryGetNextFrame();
@@ -112,35 +123,47 @@ void on_frame(std::shared_ptr<View> v, wgc::Direct3D11CaptureFramePool const &po
     if (v->waiting) return; // the read that is due takes this frame instead
     // A frame that comes too soon is read late, never dropped. A page that
     // stands still sends no other, and would stay blank.
-    const ULONGLONG gap = 1000 / v->fps, since = GetTickCount64() - v->last;
-    if (since + 2 >= gap) { read_frame(v.get()); return; }
-    struct Due { std::weak_ptr<View> view; DWORD ms; };
-    auto due = std::make_unique<Due>(Due{v, (DWORD)(gap - since)});
+    const auto left = v->due - Clock::now();
+    if (left <= std::chrono::milliseconds(2)) { read_frame(v.get()); return; }
+    struct Due { std::weak_ptr<View> view; Clock::duration left; };
+    auto due = std::make_unique<Due>(Due{v, left});
     v->waiting = TrySubmitThreadpoolCallback([](PTP_CALLBACK_INSTANCE inst, void *p) {
         std::unique_ptr<Due> due((Due *)p);
         CallbackMayRunLong(inst);
-        Sleep(due->ms);
+        pause(due->left);
         if (auto v = due->view.lock()) { std::lock_guard<std::mutex> g(v->frame_lock); v->waiting = false; if (!v->closed) read_frame(v.get()); }
     }, due.get(), nullptr);
     if (v->waiting) due.release(); else read_frame(v.get());
 }
 
+// Sleep alone is up to 15 ms late, which is a whole frame.
+void pause(Clock::duration time) {
+    LARGE_INTEGER t;
+    t.QuadPart = -std::max<LONGLONG>(std::chrono::duration_cast<std::chrono::nanoseconds>(time).count() / 100, 1);
+    HANDLE timer = CreateWaitableTimerExW(nullptr, nullptr, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, TIMER_ALL_ACCESS);
+    if (timer && SetWaitableTimer(timer, &t, 0, nullptr, nullptr, FALSE)) WaitForSingleObject(timer, INFINITE);
+    else Sleep((DWORD)std::chrono::duration_cast<std::chrono::milliseconds>(time).count());
+    if (timer) CloseHandle(timer);
+}
+
 void read_frame(View *v) {
-    v->last = GetTickCount64();
+    // Counted from when it was due, so that being a little late does not add up.
+    const auto now = Clock::now();
+    const auto gap = std::chrono::duration_cast<Clock::duration>(std::chrono::duration<double>(1.0 / v->fps));
+    v->due = std::max(v->due + gap, now);
     std::lock_guard<std::mutex> c(g_ctx_lock);
     D3D11_TEXTURE2D_DESC d;
     v->staging->GetDesc(&d);
     D3D11_MAPPED_SUBRESOURCE m;
     if (FAILED(g_ctx->Map(v->staging.Get(), 0, D3D11_MAP_READ, 0, &m))) return;
-    {
-        std::lock_guard<std::mutex> p(v->out->lock);
-        v->out->w = v->w; v->out->h = v->h;
-        v->out->data.resize((size_t)v->w * v->h * 4);
-        for (int y = 0; y < v->h && y < (int)d.Height; y++)
-            memcpy(&v->out->data[(size_t)y * v->w * 4], (uint8_t *)m.pData + (size_t)y * m.RowPitch, (size_t)std::min<int>(v->w, d.Width) * 4);
-        v->out->fresh = true;
-    }
+    v->back.resize((size_t)v->w * v->h * 4);
+    for (int y = 0; y < v->h && y < (int)d.Height; y++)
+        memcpy(&v->back[(size_t)y * v->w * 4], (uint8_t *)m.pData + (size_t)y * m.RowPitch, (size_t)std::min<int>(v->w, d.Width) * 4);
     g_ctx->Unmap(v->staging.Get(), 0);
+    std::lock_guard<std::mutex> p(v->out->lock);
+    v->out->w = v->w; v->out->h = v->h;
+    v->out->data.swap(v->back);
+    v->out->fresh = true;
 }
 
 void start_view(int i, const Slot &s, std::shared_ptr<View> v, ICoreWebView2Environment *env) {
@@ -185,6 +208,8 @@ void start_view(int i, const Slot &s, std::shared_ptr<View> v, ICoreWebView2Envi
                     try { if (auto s = weak.lock()) on_frame(s, p); } catch (winrt::hresult_error const &) {}
                 });
                 v->session = v->pool.CreateCaptureSession(item);
+                ComPtr<CaptureSession5> newer; // absent before Windows 11 24H2
+                if (SUCCEEDED(v->session.as<::IUnknown>()->QueryInterface(__uuidof(CaptureSession5), (void **)newer.GetAddressOf()))) newer->put_MinUpdateInterval(4000000 / v->fps);
                 v->session.StartCapture();
             } catch (winrt::hresult_error const &e) {
                 bm::post_event('B', "A browser overlay could not be captured: " + winrt::to_string(e.message()));

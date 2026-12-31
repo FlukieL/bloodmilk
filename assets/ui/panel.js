@@ -462,7 +462,7 @@ const imageFields = (m, i, key) => [
   placing(key, { kind: 'image', i }), comeAndGo(key, m)];
 const pageFields = (b, i, key) => [
   text('Name', b, 'name', null, { then: draw }), text('Address', b, 'url', 'Starts with https://, http:// or file:///', { placeholder: 'https://' }), percent('Width on screen', b, 'scale', 0.05, 2), seeThrough(b), cropping(key, b),
-  card(key + 'page', 'The page itself', `${b.width} × ${b.height}`, number('Page width', b, 'width', 16, 4096), number('Page height', b, 'height', 16, 4096), range('Frames per second', b, 'fps', 1, 60, 1), check('Mute the page', b, 'muted')),
+  card(key + 'page', 'The page itself', `${b.width} × ${b.height}`, number('Page width', b, 'width', 16, 4096), number('Page height', b, 'height', 16, 4096), range('Frames per second', b, 'fps', 60, 120, 1, 'As far as the page and your display go.'), check('Mute the page', b, 'muted')),
   card(key + 'music', 'Music and colours', '', percent('Pulse on beats', b, 'pulse'), percent('Blend into scheme', b, 'tint')),
   card(key + 'place', 'Exact place', '', places({ kind: 'page', i }), percent('Across', b, 'x'), percent('Down', b, 'y'), degrees(b)), comeAndGo(key, b, 'The page keeps running while it is away, and so does its sound unless you mute it.')];
 // The second layer's visuals, each with a small picture.
@@ -483,7 +483,7 @@ function rowFor(s) {
     small(o.on ? 'eye' : 'shut', o.on ? 'Hide' : 'Show', () => { remember(); o.on = !o.on; again(); }), s.kind !== 'layer' && [small('up', 'Bring forward', () => shift(s, 1), s.i === listOf(s.kind).length - 1), small('down', 'Send back', () => shift(s, -1), !s.i), small('copy', 'Duplicate', () => twin(s), s.kind === 'page' && S.browsers.length >= 8), small('bin', 'Remove', () => remove(s))]);
 }
 const freshText = () => ({ on: true, text: 'Your text', image: '', font: 'Segoe UI', size: .1, weight: 700, italic: false, color: '#ffffff', scheme: false, opacity: 1, x: .5, y: .5, outline: 0, outline_color: '#000000', glow: .5, glow_color: '#c4122f', pulse: .15, wobble: 0, shimmer: 0, feed: false, follow: '', radius: .6, offset: .6, travel: 0, repeat: false, scroll: '', scroll_speed: .15, scroll_gap: .1, spacing: 0, turn: 0, timed: false, every: 300, stay: 60, fade: 2 });
-const freshPage = () => ({ on: true, name: 'Web page', url: '', width: 1280, height: 720, fps: 30, muted: true, x: .5, y: .5, scale: .5, opacity: 1, key: 'none', key_color: '#00ff00', similarity: .12, softness: .08, spill: .1, crop: [0, 0, 0, 0], tint: 0, pulse: 0, turn: 0 });
+const freshPage = () => ({ on: true, name: 'Web page', url: '', width: 1280, height: 720, fps: 60, muted: true, x: .5, y: .5, scale: .5, opacity: 1, key: 'none', key_color: '#00ff00', similarity: .12, softness: .08, spill: .1, crop: [0, 0, 0, 0], tint: 0, pulse: 0, turn: 0 });
 function overlays() {
   if (!itemOf(sel)) sel = null;
   stage = stage || makeStage(); const all = things().reverse(), o = itemOf(sel), away = [live.texts_hidden && 'text and images', live.pages_hidden && 'web pages'].filter(Boolean);

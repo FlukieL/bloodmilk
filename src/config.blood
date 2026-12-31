@@ -168,7 +168,8 @@ pub struct Browser {
     pub url: str = ""
     pub width: i32 = 1280
     pub height: i32 = 720
-    pub fps: i32 = 30
+    /// How often a new picture of the page is taken, 60 to 120.
+    pub fps: i32 = 60
     pub muted: bool = true
     pub x: f32 = 0.5
     pub y: f32 = 0.5
@@ -417,7 +418,7 @@ pub fn Settings.tidy(mut s: Settings) {
     for b in mut s.browsers {
         b.width = clamp_i(b.width, 16, 4096)
         b.height = clamp_i(b.height, 16, 4096)
-        b.fps = clamp_i(b.fps, 1, 120)
+        b.fps = clamp_i(b.fps, 60, 120) // files from before 0.7.1 say 30
         b.scale = fix(b.scale, 0.01, 4.0)
         b.turn = fix(b.turn, -360.0, 360.0)
         while b.crop.len() < 4 { b.crop.push(0.0) }
@@ -491,8 +492,8 @@ test "older settings get the Default playlist once and keep playing their own" {
 }
 
 test "tidy repairs bad values" {
-    let s = std.json.decode<Settings>("{\"perf\":{\"fps\":5,\"scale\":99},\"playlists\":[],\"browsers\":[{\"crop\":[2],\"every\":0}]}")?
+    let s = std.json.decode<Settings>("{\"perf\":{\"fps\":5,\"scale\":99},\"playlists\":[],\"browsers\":[{\"crop\":[2],\"every\":0,\"fps\":30}]}")?
     s.tidy()
     assert s.perf.fps == 10 && s.perf.scale == 2.0 && s.playlists.len() == 2
-    assert s.browsers[0].crop.len() == 4 && s.browsers[0].crop[0] <= 0.95 && s.browsers[0].every == 1.0
+    assert s.browsers[0].crop.len() == 4 && s.browsers[0].crop[0] <= 0.95 && s.browsers[0].every == 1.0 && s.browsers[0].fps == 60
 }
