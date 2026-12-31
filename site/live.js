@@ -141,7 +141,7 @@ function makeLive(canvas, lost) {
   function tick(now) {
     asked = 0; if (!on || !engine || !cast.length || document.hidden || !canvas.offsetParent || !seen) return;
     asked = requestAnimationFrame(tick);
-    const gap = (now - last) / 1000; if (gap < .0125) return; // fast displays do not need more
+    const gap = (now - last) / 1000; if (gap < .0095) return; // fast displays do not need more: 60 to 100 a second, always a whole number of theirs
     last = now; draw(Math.min(gap, .05)); pace(gap);
   }
   const wake = () => { if (!asked) { last = performance.now(); times = []; asked = requestAnimationFrame(tick); } };
