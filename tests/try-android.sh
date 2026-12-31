@@ -5,12 +5,13 @@
 set -uo pipefail
 root=$(cd "$(dirname "$0")/.." && pwd); out=$root/build/try-android; image='system-images;android-35;google_apis;x86_64'; app=uk.co.lukeharper.bloodmilk
 rm -rf "$out"; mkdir -p "$out"; cmd=$(ls -d "$ANDROID_HOME"/cmdline-tools/*/bin | tail -1)
+export ANDROID_AVD_HOME=$out/avd; mkdir -p "$ANDROID_AVD_HOME"
 PATH=$cmd:$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH
 timeout 400 sdkmanager emulator platform-tools "$image" < <(yes 2>/dev/null) > "$out/sdk.txt" 2>&1 || { tr '\r' '\n' < "$out/sdk.txt" | tail -5; exit 1; }
 echo no | avdmanager create avd -f -n bloodmilk -k "$image" -d pixel_6 > /dev/null || exit 1
 emulator -avd bloodmilk -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader -memory 4096 -cores 4 > "$out/emulator.txt" 2>&1 & pid=$!
 trap 'kill $pid 2>/dev/null' EXIT
-timeout 60 adb wait-for-device
+timeout 90 adb wait-for-device || { echo 'the emulator did not start:'; tail -40 "$out/emulator.txt"; df -h "$out"; exit 1; }
 for _ in $(seq 80); do [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ] && break; sleep 2; done
 picture() { timeout 20 adb exec-out screencap -p > "$out/$1.png"; }
 echo "can run: $(adb shell getprop ro.product.cpu.abilist)"; adb shell pm list features | grep vulkan
