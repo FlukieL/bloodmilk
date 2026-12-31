@@ -42,5 +42,7 @@ test "picks the newest matching release" {
     assert a.version == "v0.1.1" && a.sha256 == "aa"
     let b = choose(j, "0.1.0", true) ?? Offer {}
     assert b.sha256 == "bb" && b.url.ends_with("z")
+    let k = "[{\"tag_name\":\"v0.2.0\",\"assets\":[{\"name\":\"Bloodmilk-0.2.0-android.apk\",\"browser_download_url\":\"https://github.com/a/b/p\",\"digest\":\"sha256:11\"},{\"name\":\"Bloodmilk-0.2.0-macos-arm64.zip\",\"browser_download_url\":\"https://github.com/a/b/m\",\"digest\":\"sha256:22\"},{\"name\":\"Bloodmilk-0.2.0-portable.zip\",\"browser_download_url\":\"https://github.com/a/b/z\",\"digest\":\"sha256:33\"},{\"name\":\"Bloodmilk-0.2.0-setup.exe\",\"browser_download_url\":\"https://github.com/a/b/s\",\"digest\":\"sha256:44\"}]}]"
+    assert (choose(k, "0.1.0", true) ?? Offer {}).sha256 == "33" && (choose(k, "0.1.0", false) ?? Offer {}).sha256 == "44"
     assert choose(j, "0.1.1", false) is .None && choose("{", "0.1.0", false) is .None
 }

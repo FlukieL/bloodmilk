@@ -27,3 +27,5 @@ footer a { color: inherit; } .lost { display: grid; place-items: center; }
 @media (max-width: 400px) { header [data-cmd=prev] { display: none; } #brand { font-size: 21px; } #brand svg { width: 26px; height: 26px; margin-right: 4px; } .get { padding: 6px 10px; } }
 /* On a phone the sections run along the bottom, as in the app. The top stays on one line. */
 @media (max-width: 560px) { header { display: flex; flex-wrap: nowrap; align-items: center; gap: 6px; height: 54px; padding: 0 8px 0 4px; } .transport { padding: 0; } header .transport button { min-height: 38px; width: 42px; } footer button { min-height: 0; } footer { padding: 4px 10px; } }
+/* The table of downloads as a list, since long file names leave no room for the rest. */
+@media (max-width: 560px) { table, tbody, tr, td { display: block; width: auto; } tr { padding: 9px 0; border-bottom: 1px solid var(--line); } tr:last-child { border: 0; } main tr td { padding: 2px 0; border: 0 !important; } thead { display: none; } }

@@ -22,6 +22,7 @@ Blood is new and its compiler is pinned at 0.0.28. Do not guess syntax or librar
 
 - Everything people read is in British English: the app, its installer, the website, scene names, documents and commit messages. Ids, setting names and file names stay as they are.
 - Do as much as possible in Blood. Native code only wraps an API and makes no decisions.
+- Android and macOS live on the `macos-linux` branch. Build them only for a release, and ask Luke each time whether to. Their release files must never end in `-setup.exe` or `-portable.zip`, which is how Windows copies find their update.
 - A new native function needs three edits: `native/include/bm_native.h` (or `bm_audio.h`), `native/src`, and `src/native.blood`.
 - The uniform block is written twice, in `assets/shaders/common.glsl` and by offset in `src/gfx.blood`. Change both.
 - New setting: add a field with a default to `src/config.blood`, clamp it in `Settings.tidy`, and add a control in `assets/ui/panel.js`. Never rename a setting, since old files must keep loading.

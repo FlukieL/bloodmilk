@@ -51,7 +51,7 @@ struct View { // host thread, except for frame()
     std::mutex frame_lock;
     ULONGLONG last = 0;
     int w = 0, h = 0, fps = 30;
-    bool closed = false;
+    bool closed = false, waiting = false;
 
     void close() {
         { std::lock_guard<std::mutex> g(frame_lock); closed = true; }
@@ -89,24 +89,47 @@ bool graphics() {
     return true;
 }
 
+void read_frame(View *v); // with frame_lock held
+
 void on_frame(std::shared_ptr<View> v, wgc::Direct3D11CaptureFramePool const &pool) {
     auto frame = pool.TryGetNextFrame();
     if (!frame) return;
     std::lock_guard<std::mutex> g(v->frame_lock);
-    const ULONGLONG now = GetTickCount64();
-    if (v->closed || now - v->last + 2 < (ULONGLONG)(1000 / v->fps)) return;
-    v->last = now;
+    if (v->closed) return;
     winrt::com_ptr<ID3D11Texture2D> tex;
     auto access = frame.Surface().as<::Windows::Graphics::DirectX::Direct3D11::IDirect3DDxgiInterfaceAccess>();
     if (FAILED(access->GetInterface(__uuidof(ID3D11Texture2D), tex.put_void()))) return;
     D3D11_TEXTURE2D_DESC d;
     tex->GetDesc(&d);
-    std::lock_guard<std::mutex> c(g_ctx_lock);
-    if (!v->staging) {
-        d.Usage = D3D11_USAGE_STAGING; d.BindFlags = 0; d.MiscFlags = 0; d.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
-        if (FAILED(g_d3d->CreateTexture2D(&d, nullptr, &v->staging))) return;
+    {
+        std::lock_guard<std::mutex> c(g_ctx_lock);
+        if (!v->staging) {
+            d.Usage = D3D11_USAGE_STAGING; d.BindFlags = 0; d.MiscFlags = 0; d.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
+            if (FAILED(g_d3d->CreateTexture2D(&d, nullptr, &v->staging))) return;
+        }
+        g_ctx->CopyResource(v->staging.Get(), tex.get());
     }
-    g_ctx->CopyResource(v->staging.Get(), tex.get());
+    if (v->waiting) return; // the read that is due takes this frame instead
+    // A frame that comes too soon is read late, never dropped. A page that
+    // stands still sends no other, and would stay blank.
+    const ULONGLONG gap = 1000 / v->fps, since = GetTickCount64() - v->last;
+    if (since + 2 >= gap) { read_frame(v.get()); return; }
+    struct Due { std::weak_ptr<View> view; DWORD ms; };
+    auto due = std::make_unique<Due>(Due{v, (DWORD)(gap - since)});
+    v->waiting = TrySubmitThreadpoolCallback([](PTP_CALLBACK_INSTANCE inst, void *p) {
+        std::unique_ptr<Due> due((Due *)p);
+        CallbackMayRunLong(inst);
+        Sleep(due->ms);
+        if (auto v = due->view.lock()) { std::lock_guard<std::mutex> g(v->frame_lock); v->waiting = false; if (!v->closed) read_frame(v.get()); }
+    }, due.get(), nullptr);
+    if (v->waiting) due.release(); else read_frame(v.get());
+}
+
+void read_frame(View *v) {
+    v->last = GetTickCount64();
+    std::lock_guard<std::mutex> c(g_ctx_lock);
+    D3D11_TEXTURE2D_DESC d;
+    v->staging->GetDesc(&d);
     D3D11_MAPPED_SUBRESOURCE m;
     if (FAILED(g_ctx->Map(v->staging.Get(), 0, D3D11_MAP_READ, 0, &m))) return;
     {
