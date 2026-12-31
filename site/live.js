@@ -60,7 +60,7 @@ function makeLive(canvas, lost) {
       const text = await r.text(), [comp, warp] = await Promise.all([entry(text, 'comp'), text.includes('vec4 warp(') && entry(text, 'warp')]);
       return { id, comp, warp, params: sliders(text) };
     })());
-    return scenes.get(id);
+    return scenes.get(id).catch(e => { scenes.delete(id); throw e; }); // a lost connection may be back next time
   }
   const passes = Promise.all([program(ENGINE.blur), program(ENGINE.grade), program(ENGINE.blit)]);
   const changes = []; // transitions, as they get ready
