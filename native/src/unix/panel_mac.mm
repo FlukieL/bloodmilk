@@ -45,7 +45,7 @@ void create() {
     c.websiteDataStore = WKWebsiteDataStore.nonPersistentDataStore; // keeps nothing on disk
     [c.userContentController addScriptMessageHandler:g_self name:@"bloodmilk"];
     NSString *style = @"document.addEventListener('DOMContentLoaded', () => { const s = new CSSStyleSheet(); s.replaceSync('" BM_PANEL_STYLE "'); document.adoptedStyleSheets = [s]; });";
-    [c.userContentController addUserScript:[[WKUserScript alloc] initWithSource:[@BM_PANEL_SCRIPT stringByAppendingString:style] injectionTime:WKUserScriptInjectionTimeAtDocumentStart forMainFrameOnly:YES]];
+    [c.userContentController addUserScript:[[WKUserScript alloc] initWithSource:[@(BM_PANEL_SCRIPT) stringByAppendingString:style] injectionTime:WKUserScriptInjectionTimeAtDocumentStart forMainFrameOnly:YES]];
     g_web = [[WKWebView alloc] initWithFrame:g_panel.contentView.bounds configuration:c];
     g_web.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
     g_web.navigationDelegate = g_self;

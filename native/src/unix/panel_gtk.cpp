@@ -45,6 +45,7 @@ void create() {
     GdkGeometry least{}; least.min_width = 560; least.min_height = 420;
     gtk_window_set_geometry_hints(GTK_WINDOW(g_panel), nullptr, &least, GDK_HINT_MIN_SIZE);
     g_signal_connect(g_panel, "delete-event", G_CALLBACK(+[](GtkWidget *, GdkEvent *, gpointer) -> gboolean { close_panel(); return TRUE; }), nullptr);
+    g_signal_connect(g_panel, "destroy", G_CALLBACK(+[](GtkWidget *, gpointer) { g_panel = nullptr; g_web = nullptr; }), nullptr);
     g_signal_connect(g_panel, "configure-event", G_CALLBACK(+[](GtkWidget *, GdkEvent *, gpointer) -> gboolean {
         if (g_rest) g_source_remove(g_rest);
         g_rest = g_timeout_add(400, [](gpointer) -> gboolean { g_rest = 0; report_place(); return G_SOURCE_REMOVE; }, nullptr);

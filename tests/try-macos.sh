@@ -5,7 +5,12 @@ set -uo pipefail
 root=$(cd "$(dirname "$0")/.." && pwd); out=$root/build/try; app=$root/build/Bloodmilk.app/Contents/MacOS/Bloodmilk
 rm -rf "$out"; mkdir -p "$out"
 bad=0
-"$app" --data "$out/one" --demo --scene neon_highway --seconds 3 --shot "$out/scene.png" > "$out/scene.txt" 2>&1 || bad=1
+"$app" --data "$out/one" --demo --scene neon_highway --seconds 3 --shot "$out/scene.png" > "$out/scene.txt" 2>&1 & pid=$!
+for _ in $(seq 40); do kill -0 $pid 2>/dev/null || break; sleep 1; done
+if kill -0 $pid 2>/dev/null; then
+  echo 'FAIL  the picture took over 40 seconds. What it was doing:'; bad=1
+  screencapture -x "$out/stuck.png"; sample $pid 2 -file "$out/stuck.txt" >/dev/null 2>&1; head -120 "$out/stuck.txt"; kill -9 $pid
+else wait $pid || bad=1; fi
 cat "$out/scene.txt"
 [ -s "$out/scene.png" ] || { echo 'FAIL  no picture of the scene'; bad=1; }
 "$app" --data "$out/two" --demo --scene plasma_veins --panel > "$out/panel.txt" 2>&1 & pid=$!
